@@ -480,6 +480,21 @@ function insertRow(db: Queryable, table: string, row: Record<string, unknown>): 
  * the game's language not already used in the room. Selection rules: src/history/persona.ts.
  * Read-only transaction; null when the base is empty, absent or unreachable.
  */
+/** Questions of the last games, oldest first: read at boot, so a restart does not bring them back (2026-12-13). */
+export async function getRecentQuestions(limit = 150): Promise<string[]> {
+  const pool = getPool();
+  if (!pool) return [];
+  try {
+    const r = await withReadOnly(pool, (client) =>
+      client.query<{ question: string }>('SELECT question FROM round_questions ORDER BY id DESC LIMIT $1', [limit])
+    );
+    return r.rows.map((x) => x.question).reverse();
+  } catch (err) {
+    console.error('[GameLogger] getRecentQuestions error:', err);
+    return [];
+  }
+}
+
 export async function getRandomHumanProfile(opts: PersonaQuery = {}): Promise<HumanPersona | null> {
   const pool = getPool();
   if (!pool) return null;

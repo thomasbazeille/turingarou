@@ -44,6 +44,8 @@ const ANSWER_DEADLINE_MARGIN_MS = 3000;
 /** Earliest a bot answer may land after its rank's humans answered: reading the question takes a phone user that long. */
 const ANSWER_FLOOR_MS = 6000;
 const ANSWER_EARLY_SPREAD_MS = 4000;
+/** Human silence at the start of a discussion after which the bots may open it whatever the draw. */
+const OPENING_SILENCE_MS = 12000;
 /** Time left before the deadline for a repeated answer to be redrafted rather than dropped. */
 const ANSWER_REDO_MIN_MS = 5000;
 
@@ -473,6 +475,11 @@ export class BotDirector {
     const discussion = this.discussionMessages();
     const lastAt = discussion.length > 0 ? discussion[discussion.length - 1].timestamp : this.discussionStartedAt;
     const anyBusy = [...this.slots.values()].some((s) => s.job);
+    // The opening rule is applied before a line is written: a line held back once written grows stale.
+    if (this.openingHoldMs(now) > 0) return;
+    const opening = !discussion.some((m) => !this.isBot(m.playerId)) && now - this.discussionStartedAt < OPENING_SILENCE_MS;
+    if (opening && anyBusy) return;
+    let launches = 0;
     const free = this.shuffle(this.activeSlots().filter((s) => !s.job && s.nextAllowedAt <= now));
     // Nobody has said anything for a while: one bot breaks the silence instead of everyone waiting for everyone, the
     // one that spoke least, a quick one on a tie. Never once the bots together are past their 1/n share: at a small
@@ -486,10 +493,12 @@ export class BotDirector {
       this.launch(speaker, epoch, { quiet: true });
     }
     for (const slot of free) {
+      if (opening && launches > 0) break;
       const pace = this.paceFor(slot);
       if (slot.job || this.deps.rng() < skipProbability(slot.bot.responseStyle, pace)) continue;
       this.paceLaunches[pace]++;
       this.launch(slot, epoch, { pace });
+      launches++;
     }
   }
 
@@ -594,6 +603,11 @@ export class BotDirector {
       }
       const now = this.now();
       if (!job.direct) {
+        const hold = this.openingHoldMs(now);
+        if (hold > 0) {
+          job.timer = this.timers.after(hold, attempt);
+          return;
+        }
         const wait = botFloorWaitMs(now, this.lastBotPostAt, this.recentBotPosts, this.groupPace(), this.deps.rng);
         if (wait > 0) {
           job.timer = this.timers.after(wait, attempt);
@@ -633,6 +647,24 @@ export class BotDirector {
       if (!this.activeSlots().includes(slot)) return;
       this.launch(slot, epoch, {});
     });
+  }
+
+  /**
+   * Before any human line: at most one bot opens the discussion, and only in the share of rounds chance would give the
+   * bots (bots / players). The two AIs posted the first two lines of the chat, game after game (Thomas, 2026-12-13:
+   * « les IAs qui réagissent en premier »). After OPENING_SILENCE_MS without a human line anyone may talk.
+   */
+  private openingHoldMs(now: number): number {
+    const lines = this.discussionMessages();
+    if (lines.some((m) => !this.isBot(m.playerId))) return 0;
+    const sinceStart = now - this.discussionStartedAt;
+    if (sinceStart >= OPENING_SILENCE_MS) return 0;
+    const s = this.room.state();
+    const active = s.players.filter((p) => !p.isEliminated);
+    const bots = active.filter((p) => this.isBot(p.id)).length;
+    const mayOpen = unitOf(`${s.roomId}:${s.currentRound}:open`) < bots / Math.max(1, active.length);
+    if (lines.length === 0 && mayOpen) return 0;
+    return Math.min(600, OPENING_SILENCE_MS - sinceStart);
   }
 
   private release(slot: Slot, job: Job): void {

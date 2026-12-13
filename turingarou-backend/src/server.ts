@@ -11,7 +11,7 @@ import { RecentQuestions } from './game/QuestionBank.js';
 import { DuelQueue } from './game/duel.js';
 import { systemClock } from './game/clock.js';
 import { REMATCH_WINDOW_MS, RematchLink, newRoomCode, rematchTable, routeRematch } from './game/rematch.js';
-import { initDB, isDBEnabled } from './game/GameLogger.js';
+import { getRecentQuestions, initDB, isDBEnabled } from './game/GameLogger.js';
 import { registerHistoryRoutes } from './history/routes.js';
 import fs from 'fs';
 import { VERSION } from './version.js';
@@ -506,7 +506,13 @@ registerHistoryRoutes(app);
 const PORT = process.env.PORT || 3001;
 
 // Init DB non bloquante : le serveur démarre même si Postgres est injoignable.
-initDB().catch((err) => { console.warn('[GameLogger] Init failed (non-fatal):', err.message); });
+initDB()
+  .then(async () => {
+    const asked = await getRecentQuestions();
+    for (const q of asked) recentQuestions.note(q);
+    if (asked.length) console.log(`[QuestionBank] ${asked.length} questions of recent games avoided first`);
+  })
+  .catch((err) => { console.warn('[GameLogger] Init failed (non-fatal):', err.message); });
 
 httpServer.listen(PORT, () => {
   console.log(`

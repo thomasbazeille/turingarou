@@ -113,10 +113,12 @@ await test('an answer from round 1 that returns during round 2 is never submitte
 });
 
 await test('a decision that returns after the vote opened is never posted', async () => {
-  const { clock, provider, director, posted, enter } = setup();
+  const { clock, provider, state, director, posted, enter } = setup();
   enter('discussion');
   director.startQuestion(format);
   director.startDiscussion();
+  // A human opened the chat: the bot may then decide at its first tick (the opening rule is tested on its own).
+  seedLines(state, clock.now(), ['h1']);
   await clock.advance(5000);
   const idx = provider.pending.findIndex((p) => p.req.json);
   assert.ok(idx >= 0, 'a decision call was started by the tick');
@@ -132,6 +134,7 @@ await test('an accusation supersedes a pending decision; only the reply is poste
   director.startQuestion(format);
   enter('discussion');
   director.startDiscussion();
+  seedLines(state, clock.now(), ['h1']);
   await clock.advance(5000);
   const first = provider.pending.findIndex((p) => p.req.json);
   const msg: GameMessage = { id: 'h-acc', playerId: 'h1', playerName: 'emma', content: "lucas t'es un bot ?", timestamp: clock.now(), phase: 'discussion', round: 1 };
