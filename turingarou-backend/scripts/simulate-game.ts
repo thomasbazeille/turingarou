@@ -835,7 +835,10 @@ async function runGame(sc: Scenario): Promise<GameResult> {
       // Everyone drops at the question: every grace ends within the discussion, before a vote can eliminate anyone.
       if ((sc.drops === 'all-gone' || sc.drops === 'all-one-back') && round === sc.dropRound) {
         humans.forEach((h, i) => clock.setTimeout(() => drop(h), 1000 + i * 2000));
-        if (sc.drops === 'all-one-back') clock.setTimeout(() => comeBack(humans[humans.length - 1]), 1000 + (humans.length - 1) * 2000 + 40000);
+        // The one who comes back is still in play: a player already voted out keeps no seat alive (2026-12-13, once the
+        // bots stopped answering first the last seat had been voted out in round 1).
+        const back = humans.filter((h) => isActive(h.id)).at(-1) ?? humans[humans.length - 1];
+        if (sc.drops === 'all-one-back') clock.setTimeout(() => comeBack(back), 1000 + (humans.length - 1) * 2000 + 40000);
       }
     } else if (phase === 'discussion') {
       // Round 1 opens shy (humans read the answers first): the silence watchdog has to break it.

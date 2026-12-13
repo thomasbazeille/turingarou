@@ -108,6 +108,8 @@ await test('an answer from round 1 that returns during round 2 is never submitte
   const r2 = provider.pending.length - 1;
   provider.answer(0, 'vieille reponse');
   provider.answer(r2, 'nouvelle reponse');
+  // A bot never gives the first answer (2026-12-13): the humans answer first.
+  state.answers.push({ playerId: 'h1', playerName: 'emma', answer: 'du pain', timestamp: clock.now() } as never, { playerId: 'h2', playerName: 'hugo', answer: 'un velo', timestamp: clock.now() } as never);
   await clock.advance(20000);
   assert.deepEqual(answers, ['r2:question:nouvelle reponse']);
 });

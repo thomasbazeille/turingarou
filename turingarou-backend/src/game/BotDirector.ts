@@ -43,9 +43,6 @@ function unitOf(key: string): number {
 const ANSWER_DEADLINE_MARGIN_MS = 3000;
 /** Earliest a bot answer may land after its rank's humans answered: reading the question takes a phone user that long. */
 const ANSWER_FLOOR_MS = 6000;
-const ANSWER_EARLY_SPREAD_MS = 4000;
-/** Human silence at the start of a discussion after which the bots may open it whatever the draw. */
-const OPENING_SILENCE_MS = 12000;
 /** Time left before the deadline for a repeated answer to be redrafted rather than dropped. */
 const ANSWER_REDO_MIN_MS = 5000;
 
@@ -274,9 +271,10 @@ export class BotDirector {
       const ids = new Set(s.players.filter((p) => p.type === 'human' && !p.isEliminated).map((p) => p.id));
       return { seated: ids.size, answered: s.answers.filter((a) => ids.has(a.playerId)).length };
     };
-    const rank = Math.floor(unitOf(`${o.key}:rank`) * (humans().seated + 1));
-    // Rank 0 answers before the humans: early, within ANSWER_EARLY_SPREAD_MS of the floor.
-    const early = o.floor + unitOf(`${o.key}:early`) * ANSWER_EARLY_SPREAD_MS;
+    // Never the first answer, whatever happens (Thomas, 2026-12-13: « quand l'IA ouvre la réponse c'est terrible,
+    // laisse-la faire silence quoi qu'il arrive »): the bot lands after its rank among the humans, 1 at least, and
+    // gives no answer if no human answered by the deadline.
+    const rank = 1 + Math.floor(unitOf(`${o.key}:rank`) * Math.max(1, humans().seated));
     // An answer given while this one waits may say the same: it is redrafted at once, while time is left, rather than
     // found at the deadline (2026-12-13: a bot waiting for a human who never answered dropped its twin of « bleu ? »
     // 3 s before the end and gave no answer).
@@ -308,9 +306,13 @@ export class BotDirector {
         return;
       }
       const h = humans();
-      const ready = rank === 0 ? now >= early : h.answered >= Math.min(rank, h.seated);
+      if (h.answered === 0 && now >= o.deadline) {
+        this.logEvent(botName, 'answer_drop', 'no_human_first', current.slice(0, 160));
+        return;
+      }
+      const ready = h.answered >= Math.min(rank, h.seated);
       if (ready || now >= o.deadline) {
-        const gap = rank === 0 ? 0 : 800 + unitOf(`${o.key}:gap:${h.answered}`) * 2700;
+        const gap = 800 + unitOf(`${o.key}:gap:${h.answered}`) * 2700;
         const at = Math.min(o.deadline, Math.max(o.floor, now + gap));
         if (at <= now) land();
         else this.timers.after(at - now, land);
@@ -477,9 +479,6 @@ export class BotDirector {
     const anyBusy = [...this.slots.values()].some((s) => s.job);
     // The opening rule is applied before a line is written: a line held back once written grows stale.
     if (this.openingHoldMs(now) > 0) return;
-    const opening = !discussion.some((m) => !this.isBot(m.playerId)) && now - this.discussionStartedAt < OPENING_SILENCE_MS;
-    if (opening && anyBusy) return;
-    let launches = 0;
     const free = this.shuffle(this.activeSlots().filter((s) => !s.job && s.nextAllowedAt <= now));
     // Nobody has said anything for a while: one bot breaks the silence instead of everyone waiting for everyone, the
     // one that spoke least, a quick one on a tie. Never once the bots together are past their 1/n share: at a small
@@ -493,12 +492,10 @@ export class BotDirector {
       this.launch(speaker, epoch, { quiet: true });
     }
     for (const slot of free) {
-      if (opening && launches > 0) break;
       const pace = this.paceFor(slot);
       if (slot.job || this.deps.rng() < skipProbability(slot.bot.responseStyle, pace)) continue;
       this.paceLaunches[pace]++;
       this.launch(slot, epoch, { pace });
-      launches++;
     }
   }
 
@@ -650,21 +647,11 @@ export class BotDirector {
   }
 
   /**
-   * Before any human line: at most one bot opens the discussion, and only in the share of rounds chance would give the
-   * bots (bots / players). The two AIs posted the first two lines of the chat, game after game (Thomas, 2026-12-13:
-   * « les IAs qui réagissent en premier »). After OPENING_SILENCE_MS without a human line anyone may talk.
+   * No bot line before a human one, whatever happens: a bot opening the chat gave it away every time (Thomas,
+   * 2026-12-13: « les IAs qui réagissent en premier », then « laisse-la faire silence quoi qu'il arrive »).
    */
-  private openingHoldMs(now: number): number {
-    const lines = this.discussionMessages();
-    if (lines.some((m) => !this.isBot(m.playerId))) return 0;
-    const sinceStart = now - this.discussionStartedAt;
-    if (sinceStart >= OPENING_SILENCE_MS) return 0;
-    const s = this.room.state();
-    const active = s.players.filter((p) => !p.isEliminated);
-    const bots = active.filter((p) => this.isBot(p.id)).length;
-    const mayOpen = unitOf(`${s.roomId}:${s.currentRound}:open`) < bots / Math.max(1, active.length);
-    if (lines.length === 0 && mayOpen) return 0;
-    return Math.min(600, OPENING_SILENCE_MS - sinceStart);
+  private openingHoldMs(_now: number): number {
+    return this.discussionMessages().some((m) => !this.isBot(m.playerId)) ? 0 : 600;
   }
 
   private release(slot: Slot, job: Job): void {
