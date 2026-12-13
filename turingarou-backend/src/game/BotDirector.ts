@@ -144,6 +144,8 @@ interface Job {
 interface Slot {
   bot: Bot;
   job: Job | null;
+  /** The bot's secret plan and the situation it was drawn for: drawn again when the situation changes. */
+  plan?: { key: string; intent: RoundIntent };
   nextAllowedAt: number;
   ignoredDirect: number;
 }
@@ -661,12 +663,60 @@ export class BotDirector {
     return this.discussionMessages().some((m) => !this.isBot(m.playerId)) ? 0 : 600;
   }
 
-  /** The slot's secret plan for this round: a different one for each bot, drawn from the room and the round. */
+  /**
+   * The slot's secret plan, read from the game as it goes (Thomas, 2026-12-13: « il faut que le plan soit adaptatif
+   * dans la partie »): kept while the situation holds, drawn again when it changes (accused, the other AI accused, a
+   * human piled on, the chat's pace, the bot's own share, the endgame), never the plan another bot holds. A draw
+   * keyed on room, round, seat and situation: the game rng is untouched.
+   */
   private intentFor(slot: Slot): RoundIntent {
+    const sit = this.situationOf(slot);
     const s = this.room.state();
-    const order = [...this.slots.values()].indexOf(slot);
-    const start = hashOf(`${s.roomId}:intent`) + s.currentRound * 7;
-    return ROUND_INTENTS[(start + Math.max(0, order) * (1 + (hashOf(`${s.roomId}:${s.currentRound}:step`) % (ROUND_INTENTS.length - 1)))) % ROUND_INTENTS.length];
+    const key = `${s.currentRound}|${sit.selfHot}|${sit.partnerHot}|${sit.humanHot}|${sit.pace}|${sit.chat}|${sit.endgame}`;
+    if (slot.plan?.key === key) return slot.plan.intent;
+    const w: Record<RoundIntent, number> = { suspect: 2, defend: 1, offtopic: 1, follow: 2, ask: 1, quiet: 1, deflect: 0 };
+    if (s.currentRound === 1) { w.suspect = 1; w.offtopic = 2; }
+    if (sit.selfHot) Object.assign(w, { deflect: 5, quiet: 0, offtopic: 0, follow: 0, defend: 0 });
+    // Two AIs standing up for each other give both away: never defend while the other AI is the one accused.
+    if (sit.partnerHot) { w.defend = 0; w.suspect += 2; }
+    if (sit.humanHot && !sit.selfHot) { w.follow += 2; w.defend += 1; }
+    if (sit.pace === 'over') { w.quiet += 4; w.ask = 0; }
+    if (sit.pace === 'under') { w.quiet = 0; w.ask += 1; }
+    if (sit.chat === 'quiet') { w.ask += 2; w.offtopic += 1; w.follow = 0; }
+    if (sit.chat === 'busy') { w.follow += 1; w.quiet += 1; }
+    if (sit.endgame) { w.suspect += 2; w.quiet = 0; w.offtopic = 0; }
+    const held = new Set([...this.slots.values()].filter((o) => o !== slot && o.plan?.key.startsWith(`${s.currentRound}|`)).map((o) => o.plan!.intent));
+    const open = ROUND_INTENTS.filter((i) => w[i] > 0 && !held.has(i));
+    const pool = open.length > 0 ? open : ROUND_INTENTS.filter((i) => w[i] > 0);
+    const total = pool.reduce((n, i) => n + w[i], 0);
+    let r = unitOf(`${s.roomId}:${key}:${[...this.slots.values()].indexOf(slot)}:plan`) * total;
+    const intent = pool.find((i) => (r -= w[i]) < 0) ?? pool[pool.length - 1];
+    slot.plan = { key, intent };
+    this.logEvent(slot.bot.name, 'plan', intent, key);
+    return intent;
+  }
+
+  /** What the bot's plan depends on, from this round's chat and the last round's votes. */
+  private situationOf(slot: Slot): { selfHot: boolean; partnerHot: boolean; humanHot: boolean; pace: Pace; chat: 'quiet' | 'normal' | 'busy'; endgame: boolean } {
+    const s = this.room.state();
+    const active = s.players.filter((p) => !p.isEliminated);
+    const lines = this.discussionMessages();
+    const heat = (name: string, id: string): number => {
+      const accused = lines.filter((m) => m.playerId !== id && addressedTo(m.content, name).accusation).length;
+      const last = this.room.history().at(-1);
+      const voted = last && last.round === s.currentRound - 1 ? last.votes.filter((v) => v.target === name).length : 0;
+      return accused + voted;
+    };
+    const now = this.now();
+    const recentHuman = lines.filter((m) => !this.isBot(m.playerId) && now - m.timestamp <= 20000).length;
+    return {
+      selfHot: heat(slot.bot.name, slot.bot.id) >= 1,
+      partnerHot: active.some((p) => p.id !== slot.bot.id && this.isBot(p.id) && heat(p.username, p.id) >= 1),
+      humanHot: active.some((p) => !this.isBot(p.id) && heat(p.username, p.id) >= 2),
+      pace: this.paceFor(slot),
+      chat: recentHuman === 0 ? 'quiet' : recentHuman >= 4 ? 'busy' : 'normal',
+      endgame: active.length <= 4,
+    };
   }
 
   private release(slot: Slot, job: Job): void {

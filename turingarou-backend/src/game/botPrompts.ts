@@ -35,9 +35,10 @@ export interface DirectAddress {
  * « les IAs voient secrètement ce qu'elles vont faire … et qu'on randomise », « tous les reacts des IAs sont
  * téléphonés »): both used to pile on the weirdest answer the same way.
  */
-export type RoundIntent = 'suspect' | 'defend' | 'offtopic' | 'follow' | 'ask' | 'quiet';
-export const ROUND_INTENTS: readonly RoundIntent[] = ['suspect', 'defend', 'offtopic', 'follow', 'ask', 'quiet'];
+export type RoundIntent = 'suspect' | 'defend' | 'offtopic' | 'follow' | 'ask' | 'quiet' | 'deflect';
+export const ROUND_INTENTS: readonly RoundIntent[] = ['suspect', 'defend', 'offtopic', 'follow', 'ask', 'quiet', 'deflect'];
 const INTENT_HINT: Record<RoundIntent, string> = {
+  deflect: "You are under suspicion right now: don't plead and don't explain yourself at length. Brush it off in a few words, or turn it back on the one accusing you or on someone else.",
   suspect: 'This round you suspect one player for something they DID (answered very fast, typed too clean, went quiet, dodged a question), never for what their answer says. Say it bluntly, in a few words.',
   defend: 'This round you take a side: stand up for a player being accused, or push back on what someone claims.',
   offtopic: 'This round you are half elsewhere: a short remark about the game, the timer, the people or your evening, not about the answers.',

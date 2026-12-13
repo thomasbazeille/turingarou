@@ -559,4 +559,33 @@ await test('pauses scale with the table: 1 at 8 or more players, 8/n below, neve
   assert.equal(silenceMs(5), 19200);
 });
 
+await test('the secret plan adapts: two bots never share one, an accused bot turns to deflect', async () => {
+  // Thomas, 2026-12-13: « il faut que le plan soit adaptatif dans la partie ».
+  const { clock, provider, state, director, logs, enter, addBot } = setup();
+  addBot('b2', 'nora', 'thoughtful');
+  director.startQuestion(format);
+  enter('discussion');
+  director.startDiscussion();
+  seedLines(state, clock.now(), ['h1', 'h2']);
+  const plans = () =>
+    logs
+      .filter((l) => l.includes('"kind":"plan"'))
+      .map((l) => JSON.parse(l.replace('[ai-event] ', '')) as { player: string; reason: string; detail: string });
+  for (let i = 0; i < 20 && new Set(plans().map((p) => p.player)).size < 2; i++) {
+    await clock.advance(1000);
+    for (let j = 0; j < provider.pending.length; j++) provider.answer(j, JSON.stringify({ shouldRespond: false, message: '' }));
+  }
+  const first = new Map(plans().map((p) => [p.player, p.reason]));
+  assert.equal(first.size, 2, `both bots should hold a plan, got ${JSON.stringify([...first])}`);
+  assert.notEqual(first.get('lucas'), first.get('nora'), 'the two bots drew the same plan');
+  const msg: GameMessage = { id: 'h-acc2', playerId: 'h1', playerName: 'emma', content: "lucas t'es un bot c'est sur", timestamp: clock.now(), phase: 'discussion', round: 1 };
+  state.messages.push(msg);
+  director.onPlayerMessage(msg, true);
+  await clock.advance(1500);
+  const lucas = plans().filter((p) => p.player === 'lucas').at(-1);
+  assert.equal(lucas?.reason, 'deflect', `an accused bot should deflect, plan ${lucas?.reason} (${lucas?.detail})`);
+  const nora = plans().filter((p) => p.player === 'nora').at(-1);
+  if (nora && nora.detail.includes('|true|')) assert.notEqual(nora.reason, 'defend', 'the other bot defended the accused AI');
+});
+
 finish();
