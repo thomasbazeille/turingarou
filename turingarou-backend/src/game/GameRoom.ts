@@ -46,6 +46,7 @@ import { RoundRecord } from './botContext.js';
 import { buildTranscript, flagResults, PlayerReview, scoreVotes, shareText, Transcript } from './gameReview.js';
 import { Clock, systemClock, TimerHandle, Timers } from './clock.js';
 import { VERSION } from '../version.js';
+import { LIVE_DEFAULTS, liveSettings } from './liveSettings.js';
 
 /** The part of Socket.io a room uses: broadcast to its own channel. */
 export interface RoomEmitter {
@@ -110,14 +111,14 @@ const COLORS = [
   { name: 'Lime', hex: '#84cc16' },
 ];
 
-export const QUESTION_PHASE_MS = 20000;
+export const QUESTION_PHASE_MS = LIVE_DEFAULTS.questionSec * 1000;
 /**
  * Everyone answered: the discussion starts then, never before this point of the question phase. A short question
  * is read in about 3 s and a short answer typed in about 4 s: the transition never cuts anyone, and a bot that
  * answers fast can never end the phase before humans plausibly could.
  */
 export const QUESTION_MIN_MS = 8000;
-export const DISCUSSION_PHASE_MS = 100000;
+export const DISCUSSION_PHASE_MS = LIVE_DEFAULTS.discussionSec * 1000;
 export const VOTE_PHASE_MS = 30000;
 /**
  * Round-end screen: about 5 s of staged reveal (vote count, then the name, then human or AI), then 5 s to read who
@@ -129,8 +130,8 @@ export const ENDROUND_MS = 10000;
  * early-end floor and the vote keeps its full length: a shorter vote or floor would move a tell into the fast
  * setting, and the durations stay common to every seat of the room either way.
  */
-export const FAST_QUESTION_PHASE_MS = 30000;
-export const FAST_DISCUSSION_PHASE_MS = 45000;
+export const FAST_QUESTION_PHASE_MS = LIVE_DEFAULTS.fastQuestionSec * 1000;
+export const FAST_DISCUSSION_PHASE_MS = LIVE_DEFAULTS.fastDiscussionSec * 1000;
 export const FAST_ENDROUND_MS = 7000;
 export const MAX_ROUNDS = 7;
 /** In the lobby a dropped player keeps their seat this long, then frees it so the room can still fill. */
@@ -360,9 +361,7 @@ export class GameRoom {
       gameOverReason: null,
       language: 'fr',
     };
-    this.durations = table.chosen?.fast
-      ? { question: FAST_QUESTION_PHASE_MS, discussion: FAST_DISCUSSION_PHASE_MS, endRound: FAST_ENDROUND_MS }
-      : { question: QUESTION_PHASE_MS, discussion: DISCUSSION_PHASE_MS, endRound: ENDROUND_MS };
+    this.durations = this.liveDurations();
     if (table.chosen) {
       this.state.aiCount = table.chosen.ais;
       this.state.maxPlayers = table.chosen.humans + table.chosen.ais;
@@ -470,9 +469,25 @@ export class GameRoom {
     return true;
   }
 
+  /** Phase lengths of the next game: the live settings (liveSettings.ts), the end-of-round screen aside. */
+  private liveDurations(): { question: number; discussion: number; endRound: number } {
+    const s = liveSettings();
+    return this.table.chosen?.fast
+      ? { question: s.fastQuestionSec * 1000, discussion: s.fastDiscussionSec * 1000, endRound: FAST_ENDROUND_MS }
+      : { question: s.questionSec * 1000, discussion: s.discussionSec * 1000, endRound: ENDROUND_MS };
+  }
+
   private async start(): Promise<void> {
     if (this.starting || this.state.players.length !== this.state.maxPlayers - this.state.aiCount) return;
     this.starting = true;
+    // Live settings, read as the game starts: a change made since the room opened applies to this game.
+    this.durations = this.liveDurations();
+    const forcedAIs = liveSettings().ais;
+    if (forcedAIs !== null) {
+      const humans = this.state.maxPlayers - this.state.aiCount;
+      this.state.aiCount = Math.max(1, Math.min(forcedAIs, TABLE_MAX - humans));
+      this.state.maxPlayers = humans + this.state.aiCount;
+    }
     await this.addAIPlayers();
     if (this.aborted) return;
     this.shufflePlayers();

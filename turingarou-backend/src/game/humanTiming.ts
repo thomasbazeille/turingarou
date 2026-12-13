@@ -1,3 +1,4 @@
+import { LIVE_DEFAULTS, liveSettings } from './liveSettings.js';
 export type ResponseStyle = 'quick' | 'thoughtful' | 'random';
 
 export interface DiscussionDelayInput {
@@ -22,11 +23,11 @@ function uniform(min: number, max: number, rng: () => number): number {
  * Phone typing, the game's real setting: about 5 characters a second plus a start-up second (it was 32 ms a character,
  * 30 a second, and players saw the AIs answer far too fast, 2026-12-13).
  */
-export const TYPING_MS_PER_CHAR = 170;
+export const TYPING_MS_PER_CHAR = LIVE_DEFAULTS.typingMsPerChar;
 export const TYPING_MIN_MS = 1500;
 export const TYPING_MAX_MS = 20000;
 export function typingMs(chars: number, rng: () => number = Math.random): number {
-  return clamp((800 + TYPING_MS_PER_CHAR * chars) * (0.8 + 0.4 * rng()), TYPING_MIN_MS, TYPING_MAX_MS);
+  return clamp((800 + liveSettings().typingMsPerChar * chars) * (0.8 + 0.4 * rng()), TYPING_MIN_MS, TYPING_MAX_MS);
 }
 
 /** Longest wait between a bot's trigger and its post, LLM latency included (was 8 s, under the typing time of a line). */
@@ -94,15 +95,15 @@ export type Pace = 'under' | 'balanced' | 'over';
 export const PACE_WINDOW_LINES = 20;
 /** Below this many lines nobody is "under": an empty chat would push every bot to open at once. */
 const PACE_MIN_LINES = 5;
-// Below a human's share, not at it: AIs talking as much as the humans read as talking more (2026-12-13 game).
-const PACE_LOW = 0.55;
-const PACE_HIGH = 0.85;
+// Below a human's share, not at it: AIs talking as much as the humans read as talking more (2026-12-13 game). Live
+// settings paceLow / paceHigh (0.55 / 0.85 by default).
 
 export function paceOf(own: number, total: number, players: number): Pace {
   if (total === 0 || players <= 0) return 'balanced';
   const ratio = (own * players) / total;
-  if (own >= 1 && ratio > PACE_HIGH) return 'over';
-  if (total >= PACE_MIN_LINES && ratio < PACE_LOW) return 'under';
+  const { paceLow, paceHigh } = liveSettings();
+  if (own >= 1 && ratio > paceHigh) return 'over';
+  if (total >= PACE_MIN_LINES && ratio < paceLow) return 'under';
   return 'balanced';
 }
 

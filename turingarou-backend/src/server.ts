@@ -16,7 +16,9 @@ import { registerHistoryRoutes } from './history/routes.js';
 import fs from 'fs';
 import { VERSION } from './version.js';
 import { ChatProvider } from './llm/chatClient.js';
-import { buildProviderPool, describePool } from './llm/providerRegistry.js';
+import { buildProviderPool, describePool, ProviderPool } from './llm/providerRegistry.js';
+import { liveSettings, loadLiveSettingsFromEnv, patchLiveSettings } from './game/liveSettings.js';
+import { registerAdminRoutes } from './adminRoutes.js';
 import { registerVoiceRoutes } from './voice/routes.js';
 import { NO_CONSENT, parseConsent, parseFeedback, parseTyping, parseVoteReason, StyleConsent } from './game/measures.js';
 
@@ -41,10 +43,36 @@ app.use(express.json());
 // LLM_POOL="id[:weight],…" picks providers from src/llm/providerRegistry.ts; without it, every default provider
 // whose key is set (Deepseek, Mistral, Anthropic). Each AI draws one provider per game (weighted), and a call that
 // fails falls back to another provider of this pool (llmCall.ts).
-const llmPool = buildProviderPool(process.env);
+let llmPool = buildProviderPool(process.env);
 llmPool.warnings.forEach((w) => console.warn(`[llm] ${w}`));
-const llmProviders: ChatProvider[] = llmPool.providers;
-const llmProviderNames = llmPool.members.map((m) => m.provider.name);
+// One array shared by every room and changed in place by the live setting llmPool: a room draws its AIs' models
+// from it when its game starts.
+const llmProviders: ChatProvider[] = [...llmPool.providers];
+let llmProviderNames = llmPool.members.map((m) => m.provider.name);
+
+/** The pool a live llmPool spec gives, or why it cannot be used ('' = the boot pool, LLM_POOL). */
+function poolFor(spec: string): { pool: ProviderPool } | { error: string } {
+  if (!spec) return { pool: buildProviderPool(process.env) };
+  const pool = buildProviderPool({ ...process.env, LLM_POOL: spec });
+  if (pool.source !== 'LLM_POOL') return { error: `llmPool "${spec}" gives no usable provider: ${pool.warnings.join('; ')}` };
+  return { pool };
+}
+function usePool(pool: ProviderPool): void {
+  llmPool = pool;
+  llmProviders.splice(0, llmProviders.length, ...pool.providers);
+  llmProviderNames = pool.members.map((m) => m.provider.name);
+  console.log(`[settings] LLM pool now ${describePool(pool)}`);
+}
+loadLiveSettingsFromEnv(process.env.LIVE_SETTINGS).forEach((w) => console.warn(`[settings] ${w}`));
+if (liveSettings().llmPool) {
+  const p = poolFor(liveSettings().llmPool);
+  if ('pool' in p) usePool(p.pool);
+  else {
+    console.warn(`[settings] ${p.error}; boot pool kept`);
+    patchLiveSettings({ llmPool: '' });
+  }
+}
+if (process.env.LIVE_SETTINGS) console.log(`[settings] at boot: ${JSON.stringify(liveSettings())}`);
 
 if (llmProviders.length === 0) {
   console.error('No LLM provider available. Set LLM_POOL and the matching keys, or DEEPSEEK_API_KEY / MISTRAL_API_KEY / ANTHROPIC_API_KEY.');
@@ -472,12 +500,22 @@ app.get('/', (_req, res) => {
   res.sendFile(FRONTEND_FILE);
 });
 
+// ====== LIVE SETTINGS (no redeploy) ======
+registerAdminRoutes(app, {
+  token: () => process.env.ADMIN_TOKEN,
+  poolFor,
+  usePool,
+  describePool: () => describePool(llmPool),
+  log: (line) => console.log(line),
+});
+
 app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     version: VERSION,
     rooms: gameRooms.size,
     llmProviders: llmProviderNames,
+    settings: liveSettings(),
     aiCount: aiCount(),
     maxPlayers: 8,
     db: isDBEnabled() ? 'postgres' : 'none',

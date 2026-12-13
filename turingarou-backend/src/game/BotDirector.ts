@@ -8,6 +8,7 @@ import { Clock, TimerHandle, Timers } from './clock.js';
 import { addressedTo } from './directAddress.js';
 import { checkMessage, clashWithBots, isSameAnswer } from './formGate.js';
 import { detectHijack } from './hijackGuard.js';
+import { liveSettings } from './liveSettings.js';
 import {
   botFloorWaitMs,
   cooldownMs,
@@ -274,7 +275,12 @@ export class BotDirector {
     // Never the first answer, whatever happens (Thomas, 2026-12-13: « quand l'IA ouvre la réponse c'est terrible,
     // laisse-la faire silence quoi qu'il arrive »): the bot lands after its rank among the humans, 1 at least, and
     // gives no answer if no human answered by the deadline.
-    const rank = 1 + Math.floor(unitOf(`${o.key}:rank`) * Math.max(1, humans().seated));
+    // Live setting botsNeverFirst off: rank 0 is drawn too, and answers early, within 4 s of the floor.
+    const neverFirst = liveSettings().botsNeverFirst;
+    const rank = neverFirst
+      ? 1 + Math.floor(unitOf(`${o.key}:rank`) * Math.max(1, humans().seated))
+      : Math.floor(unitOf(`${o.key}:rank`) * (humans().seated + 1));
+    const early = o.floor + unitOf(`${o.key}:early`) * 4000;
     // An answer given while this one waits may say the same: it is redrafted at once, while time is left, rather than
     // found at the deadline (2026-12-13: a bot waiting for a human who never answered dropped its twin of « bleu ? »
     // 3 s before the end and gave no answer).
@@ -306,13 +312,13 @@ export class BotDirector {
         return;
       }
       const h = humans();
-      if (h.answered === 0 && now >= o.deadline) {
+      if (neverFirst && h.answered === 0 && now >= o.deadline) {
         this.logEvent(botName, 'answer_drop', 'no_human_first', current.slice(0, 160));
         return;
       }
-      const ready = h.answered >= Math.min(rank, h.seated);
+      const ready = rank === 0 ? now >= early : h.answered >= Math.min(rank, h.seated);
       if (ready || now >= o.deadline) {
-        const gap = 800 + unitOf(`${o.key}:gap:${h.answered}`) * 2700;
+        const gap = rank === 0 ? 0 : 800 + unitOf(`${o.key}:gap:${h.answered}`) * 2700;
         const at = Math.min(o.deadline, Math.max(o.floor, now + gap));
         if (at <= now) land();
         else this.timers.after(at - now, land);
@@ -651,6 +657,7 @@ export class BotDirector {
    * 2026-12-13: « les IAs qui réagissent en premier », then « laisse-la faire silence quoi qu'il arrive »).
    */
   private openingHoldMs(_now: number): number {
+    if (!liveSettings().botsNeverFirst) return 0;
     return this.discussionMessages().some((m) => !this.isBot(m.playerId)) ? 0 : 600;
   }
 
