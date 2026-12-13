@@ -580,7 +580,7 @@
       <label><span id="tc-ais-label">AIs</span><select id="tc-ais" class="setup-input"></select></label>
       <label style="flex:1 1 100%;justify-content:center;cursor:pointer;margin-top:2px;">
         <input type="checkbox" id="tc-fast" style="cursor:pointer;">
-        <span id="tc-fast-label">Partie rapide (discussion 60 s)</span>
+        <span id="tc-fast-label">Partie rapide (discussion 30 s)</span>
       </label>
     </div>
     <!-- Simplified version: the language selector and the table choice move in here, folded and closed -->
@@ -1761,7 +1761,7 @@ const db=document.getElementById('duel-btn');
 if(db){db.disabled=!G.ui;db.textContent=fr?'DUEL 1 CONTRE 1':'1-ON-1 DUEL';}
 document.getElementById('tc-humans-label').textContent=fr?'Humains':'Humans';
 document.getElementById('tc-ais-label').textContent=fr?'IA':'AIs';
-document.getElementById('tc-fast-label').textContent=fr?'Partie rapide (discussion 60 s)':'Quick game (60 s chat)';
+document.getElementById('tc-fast-label').textContent=fr?'Partie rapide (discussion 30 s)':'Quick game (30 s chat)';
 document.getElementById('simple-mode-text').textContent=fr?'Version simplifiée':'Simplified version';
 const t=fr?NOTICE.fr:NOTICE.en;
 document.getElementById('ai-notice').textContent=t.notice;
@@ -1893,7 +1893,7 @@ if(isPrivate){
   sh.textContent=fr?'Partager':'Share';
   const tb=lobby.table;
   const auto=tb?(fr?'Départ automatique à '+tb.humans+' humain'+(tb.humans>1?'s':'')+' ('+tb.ais+' IA). ':'Starts by itself at '+tb.humans+' human'+(tb.humans>1?'s':'')+' ('+tb.ais+' AI'+(tb.ais>1?'s':'')+'). '):'';
-  const fast=tb&&tb.fast?(fr?'Partie rapide (discussion 60 s). ':'Quick game (60 s chat). '):'';
+  const fast=tb&&tb.fast?(fr?'Partie rapide (discussion 30 s). ':'Quick game (30 s chat). '):'';
   document.getElementById('room-code-hint').textContent=auto+fast+(fr?'Envoie le lien à tes amis : il ouvre directement cette salle.':'Send the link to your friends: it opens this room.');
 }
 renderInviteQr(isPrivate);
@@ -1988,6 +1988,11 @@ const t={humans:parseInt(hs&&hs.value,10),ais:parseInt(as&&as.value,10)};
 const ok=tableOk(t)?t:loadTableChoice();
 const fb=document.getElementById('tc-fast');
 return fb&&fb.checked?{...ok,fast:true}:ok;
+}
+// Table carried by an invite link (?room=CODE&h=4&ia=2&rapide=1): whoever opens it first creates the room with it.
+function tableFromInvite(){
+try{const q=new URLSearchParams(location.search);const t={humans:parseInt(q.get('h'),10),ais:parseInt(q.get('ia'),10)};
+if(!tableOk(t))return undefined;return q.get('rapide')==='1'?{...t,fast:true}:t;}catch(e){return undefined;}
 }
 // Partie rapide: shorter question, discussion and round end; kept per browser, sent in the table of joinRoom.
 function loadFastTable(){
@@ -2113,7 +2118,7 @@ function startGame(){
     styleConsent: document.getElementById('style-consent').checked,
     notice: NOTICE.version,
     // Read by the server only when this join creates the private room.
-    table: customRoom && pendingTable ? pendingTable : undefined
+    table: customRoom ? (pendingTable || tableFromInvite()) : undefined
   });
   
   // Nettoyer les timeouts quand la connexion réussit

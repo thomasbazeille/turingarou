@@ -123,12 +123,12 @@ export const VOTE_PHASE_MS = 30000;
  */
 export const ENDROUND_MS = 10000;
 /**
- * A fast private table ("Partie rapide" on the home page): the same phases, shorter. The question keeps the 8 s
+ * A fast private table ("Partie rapide" on the home page): 30 s to answer (Thomas 2026-12-13: « pas eu le temps de finir »), a 30 s discussion. The question keeps the 8 s
  * early-end floor and the vote keeps its full length: a shorter vote or floor would move a tell into the fast
  * setting, and the durations stay common to every seat of the room either way.
  */
-export const FAST_QUESTION_PHASE_MS = 15000;
-export const FAST_DISCUSSION_PHASE_MS = 60000;
+export const FAST_QUESTION_PHASE_MS = 30000;
+export const FAST_DISCUSSION_PHASE_MS = 30000;
 export const FAST_ENDROUND_MS = 7000;
 export const MAX_ROUNDS = 7;
 /** In the lobby a dropped player keeps their seat this long, then frees it so the room can still fill. */
@@ -173,7 +173,8 @@ export function cleanUsername(raw: unknown): string {
  * 0 or 30 % of the time, 4 + 2 when they do 50 % of the time; how often real humans spot an AI is not measured yet.
  */
 export function aiCountFor(humanSide: number): number {
-  return humanSide >= 4 ? 3 : 2;
+  // Two AIs whatever the humans launched with (Thomas, 2026-12-13: « 4 humains + 2 IA, ou 3 + 2 si on lance à 3 »).
+  return 2;
 }
 
 /** The most seats a table holds, humans and AIs together: one colour each. */

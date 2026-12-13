@@ -48,14 +48,14 @@ await test(`private room: refused below ${MIN_LAUNCH_HUMANS} humans, refused to 
   assert.equal(await room.launch(host), 'not_waiting', 'launched twice');
 });
 
-await test('scale: 3 → 2 AIs, 4 → 3 AIs, 5 → 3 AIs; 4 humans launch a table of 7', async () => {
-  assert.deepEqual([3, 4, 5].map(aiCountFor), [2, 3, 3]);
+await test('scale: 2 AIs at 3, 4 or 5 humans; 4 humans launch a table of 6', async () => {
+  assert.deepEqual([3, 4, 5].map(aiCountFor), [2, 2, 2]);
   const { room, join } = makeRoom('P2', { hostLaunch: true });
   const host = await join('h0');
   for (let i = 1; i < 4; i++) await join(`h${i}`);
   assert.equal(await room.launch(host), null);
-  assert.equal(room.getState().players.length, 7);
-  assert.equal(room.getState().players.filter((p) => p.type === 'ai').length, 3);
+  assert.equal(room.getState().players.length, 6);
+  assert.equal(room.getState().players.filter((p) => p.type === 'ai').length, 2);
 });
 
 await test('private room with 5 humans starts by itself with 3 AIs, as the public room does', async () => {

@@ -516,8 +516,11 @@ interface Previous {
   humans: { socketId: string; name: string; token: string; color: string }[];
 }
 
-/** AIs per seats on the humans' side, written here independently of aiCountFor: about 3 in 8, never filled to 8. */
-const EXPECTED_AIS: Record<number, number> = { 3: 2, 4: 3, 5: 3 };
+/**
+ * AIs of a table, written here independently of aiCountFor: 2 when the host launches (3 or 4 humans, Thomas 2026-12-13),
+ * the room's AI_COUNT (3) when 5 humans fill it and it starts by itself.
+ */
+const EXPECTED_AIS: Record<number, number> = { 3: 2, 4: 2, 5: 3 };
 
 /** What a lobby seat of another human looks like (GameRoom HIDDEN_SEAT). */
 const HIDDEN_SEAT: Record<string, unknown> = { id: '', username: '', color: '', colorName: '', isReady: true, isEliminated: false };
@@ -1288,7 +1291,7 @@ async function runGame(sc: Scenario): Promise<GameResult> {
   if (textureAsked < Math.round(questions.length * TEXTURE_MIN_SHARE)) offend('texture_short', `${textureAsked} texture of ${questions.length}: ${questions.join(' | ')}`);
   if (new Set(questions).size !== questions.length) offend('question_repeated', questions.join(' | '));
 
-  // The AIs of a game (3, or 2 at a table of 3 humans) never share a response style, a role, a case habit or a length habit.
+  // The AIs of a game (2 at a launched table, 3 at a full one) never share a response style, a role, a case habit or a length habit.
   const castEntries = Object.values(telemetry?.cast ?? {});
   const shared = (['style', 'role', 'case', 'maxWords'] as const).filter((d) => new Set(castEntries.map((c) => c[d])).size !== castEntries.length || castEntries.some((c) => c[d] == null));
   if (castEntries.length !== expectedAI || shared.length > 0) offend('cast_not_distinct', `${castEntries.length} AIs, shared ${shared.join('+') || 'none'}: ${JSON.stringify(castEntries)}`);
@@ -1891,7 +1894,7 @@ function report(results: GameResult[], elapsed: number, games: number, probe: Fl
       return `${rs.length} games: direct replies ${e('direct_reply')}, watchdog ${e('watchdog')}`;
     })()),
     row(
-      `same at 3 and 4 humans (3+2, 4+3)`,
+      `same at 3 and 4 humans (3+2, 4+2)`,
       `${smallByTempo.map(({ t, ps }) => `${t} ${rateOf(ps).toFixed(2)} (AI share ${shareOf(ps).toFixed(3)}, ${ps.length} games)`).join('; ')}; games out of band ${smallOut}/${smallPaces.length}`,
       [],
       smallByTempo.every(({ ps }) => ps.length > 0 && inBand(rateOf(ps))),

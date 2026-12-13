@@ -25,13 +25,15 @@ import {
 /** Gap between two bots starting their answer drafts, so the later prompts can name the earlier drafts. */
 const ANSWER_STAGGER_MS = 3000;
 
-function shuffled<T>(items: readonly T[], rng: () => number): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
+/**
+ * Registers of the round's bots: distinct within a round, shifted every round and per room. Drawn from the room id
+ * and the round, not from the game's rng, so adding them left every other draw of a game where it was.
+ */
+function registersFor(roomId: string, round: number, count: number): (typeof ANSWER_REGISTERS)[number][] {
+  let h = 0;
+  for (const ch of roomId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const start = h + round * 5;
+  return Array.from({ length: count }, (_, i) => ANSWER_REGISTERS[(start + i) % ANSWER_REGISTERS.length]);
 }
 
 /** No bot line in the last 10 s of a discussion: a message landing while the vote opens reads as scripted. */
@@ -206,7 +208,8 @@ export class BotDirector {
     };
     // A different register per bot this round, and the drafts started a few seconds apart so each prompt names the
     // answers already given or drafted: the same model otherwise lands on the same idea for every bot.
-    const registers = shuffled(ANSWER_REGISTERS, this.deps.rng);
+    const st = this.room.state();
+    const registers = registersFor(st.roomId, st.currentRound, ANSWER_REGISTERS.length);
     const staggerMs = Math.min(ANSWER_STAGGER_MS, (format.questionSec * 1000) / 8);
     // Each answer lands at its own target time as soon as ITS model returns: no barrier on the slowest provider,
     // no shared gate that made every bot answer in the same burst.

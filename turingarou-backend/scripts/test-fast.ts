@@ -1,5 +1,5 @@
 /**
- * Partie rapide (a fast chosen table): the question capped at 15 s with the 8 s early-end floor kept, a 60 s
+ * Partie rapide (a fast chosen table): the question capped at 30 s with the 8 s early-end floor kept, a 30 s
  * discussion, the next round 7 s after the vote closed, the rematch staying fast, the bot format and the lobby
  * field carrying it, and every other room (chosen without fast, public) keeping 20 s / 100 s / 10 s.
  *
@@ -36,15 +36,15 @@ const FAST_TABLE: TableOptions = { hostLaunch: true, chosen: { humans: 2, ais: 3
 
 console.log('fast table');
 
-await test('a fast table caps the question at 15 s with an answer missing, then discusses exactly 60 s', async () => {
+await test('a fast table caps the question at 30 s with an answer missing, then discusses exactly 30 s', async () => {
   const { room, clock, ids } = await started('F1', FAST_TABLE);
-  assert.equal(room.getState().questionEndTime, clock.now() + FAST_QUESTION_PHASE_MS, 'the question does not run to 15 s');
+  assert.equal(room.getState().questionEndTime, clock.now() + FAST_QUESTION_PHASE_MS, 'the question does not run to 30 s');
   for (const id of ids().slice(1)) room.addAnswer(id, 'oui');
   clock.advance(FAST_QUESTION_PHASE_MS - 1);
   assert.equal(room.getState().phase, 'question', 'the question closed early with an answer missing');
   clock.advance(1);
   assert.equal(room.getState().phase, 'discussion');
-  assert.equal(room.getState().discussionEndTime, clock.now() + FAST_DISCUSSION_PHASE_MS, 'the discussion does not run to 60 s');
+  assert.equal(room.getState().discussionEndTime, clock.now() + FAST_DISCUSSION_PHASE_MS, 'the discussion does not run to 30 s');
   clock.advance(FAST_DISCUSSION_PHASE_MS - 1);
   assert.equal(room.getState().phase, 'discussion', 'the discussion outlived its fast length');
   clock.advance(1);
@@ -84,15 +84,15 @@ await test('a fast table with everyone answering holds the 8 s floor: closed at 
 await test('the rematch of a fast table stays fast, and its own rematch carries the flag again', async () => {
   const { room, clock } = await started('F4', rematchTable(['a'], { humans: 2, ais: 3, fast: true }));
   assert.deepEqual(room.tableChoice(), { humans: 2, ais: 3, fast: true });
-  assert.equal(room.getGameFormat().discussionSec, 60, 'the rematch room did not keep the fast discussion');
+  assert.equal(room.getGameFormat().discussionSec, 30, 'the rematch room did not keep the fast discussion');
   assert.equal(room.getState().questionEndTime, clock.now() + FAST_QUESTION_PHASE_MS, 'the rematch room did not keep the fast question');
 });
 
-await test('the bot format says 15 s and 60 s in fast, 20 s and 100 s otherwise; the vote keeps 30 s', async () => {
+await test('the bot format says 30 s and 30 s in fast, 20 s and 100 s otherwise; the vote keeps 30 s', async () => {
   const fast = await started('F5', FAST_TABLE);
   const fmt = fast.room.getGameFormat();
-  assert.equal(fmt.questionSec, 15);
-  assert.equal(fmt.discussionSec, 60);
+  assert.equal(fmt.questionSec, 30);
+  assert.equal(fmt.discussionSec, 30);
   assert.equal(fmt.voteSec, 30);
   const std = await started('F5s', { hostLaunch: true, chosen: { humans: 2, ais: 3 } });
   assert.equal(std.room.getGameFormat().questionSec, 20);
@@ -152,7 +152,7 @@ await test('a bot answers 3 s before a fast question ends at the latest, and as 
   assert.equal(Math.round(answerTarget(() => 0, FAST_QUESTION_PHASE_MS)), 5000);
 });
 
-await test('in a fast room every bot answer lands before the 15 s cap (ten seeded rooms)', async () => {
+await test('in a fast room every bot answer lands before the 30 s cap (ten seeded rooms)', async () => {
   // A model that always answers: only the timing can make a bot miss the question.
   const talker: ChatProvider = {
     name: 'Fake/talker',
