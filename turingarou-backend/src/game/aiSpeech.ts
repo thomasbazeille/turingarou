@@ -29,7 +29,7 @@ export interface SpeechContext {
 
 export interface AISpeechEvent {
   player: string;
-  kind: 'gate_regen' | 'gate_drop' | 'parse_fail' | 'llm_fail' | 'answer_drop';
+  kind: 'gate_regen' | 'gate_drop' | 'parse_fail' | 'llm_fail' | 'answer_drop' | 'same_answer_kept';
   reason?: string;
   detail?: string;
   at: number;
@@ -178,11 +178,13 @@ export async function answerWithGate(
     const v = checkMessage(firstSentence, gateCtx);
     if (v.ok) {
       const taken = p.claims?.taken() ?? [];
-      if (!taken.some((t) => isSameAnswer(v.text, t))) {
+      // Best effort: a second draft that still repeats is posted all the same, a missing answer being a tell too.
+      if (attempt > 0 || !taken.some((t) => isSameAnswer(v.text, t))) {
+        if (attempt > 0 && taken.some((t) => isSameAnswer(v.text, t))) p.eventSink?.({ player: p.player, kind: 'same_answer_kept', detail: v.text.slice(0, 160), at: Date.now() });
         p.claims?.claim(v.text);
         return v.text;
       }
-      p.eventSink?.({ player: p.player, kind: attempt === 0 ? 'gate_regen' : 'answer_drop', reason: 'same_answer', detail: v.text.slice(0, 160), at: Date.now() });
+      p.eventSink?.({ player: p.player, kind: 'gate_regen', reason: 'same_answer', detail: v.text.slice(0, 160), at: Date.now() });
       const list = taken.map((t) => `"${t.slice(0, 80)}"`).join(', ');
       messages = [...p.messages, { role: 'user', content: `Other players already answered ${list}. Yours ("${v.text.slice(0, 120)}") says the same thing: give a different answer of your own, short, or SKIP.` }];
       continue;
