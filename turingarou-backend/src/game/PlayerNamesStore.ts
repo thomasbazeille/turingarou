@@ -7,44 +7,14 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+// Ordinary first names and nicknames, the kind people type (2026-12-13: the NATO alphabet, « notanAI » and a list
+// mostly in lower case made the AIs' names stand out against phone-typed, capitalised human names).
 const DEFAULT_NAMES = [
-  'Alex',
-  'Jordan',
-  'Sam',
-  'Taylor',
-  'Morgan',
-  'Riley',
-  'Casey',
-  'tomy',
-  'richie',
-  'squirl',
-  'jody',
-  'matt',
-  'ripley',
-  'naima',
-  'mouche',
-  'thib',
-  'mimi',
-  'loky',
-  'jordy',
-  'notanAI',
-  'delfy',
-  'bobby',
-  'charlie',
-  'delta',
-  'echo',
-  'foxtrot',
-  'golf',
-  'hotel',
-  'india',
-  'juliett',
-  'kilo',
-  'lima',
-  'mike',
-  'november',
-  'oscar',
-  'papa',
-  'quebec',
+  'lucas', 'manon', 'theo', 'camille', 'hugo', 'lea', 'nathan', 'chloe', 'enzo', 'ines', 'louis', 'jade', 'maxime',
+  'sarah', 'tom', 'julie', 'romain', 'clara', 'kevin', 'marie', 'antoine', 'pauline', 'nico', 'margaux', 'quentin',
+  'lisa', 'bastien', 'emma', 'alex', 'sam', 'jordan', 'morgan', 'riley', 'casey', 'taylor', 'tomy', 'richie', 'squirl',
+  'jody', 'matt', 'ripley', 'naima', 'mouche', 'thib', 'mimi', 'loky', 'jordy', 'delfy', 'bobby', 'charlie', 'juju',
+  'loulou', 'titi', 'flo', 'benji', 'max', 'lolo', 'kiki', 'popo', 'nanou',
 ];
 
 const DATA_DIR = join(process.cwd(), 'data');
@@ -91,9 +61,19 @@ export function addPlayerName(name: string): void {
 /**
  * Pick a name for an AI from the pool, excluding names already used by humans in this room.
  */
-export function pickAIName(excludeNames: string[]): string {
+export function pickAIName(excludeNames: string[], rng: () => number = Math.random): string {
   const exclude = new Set(excludeNames.map((n) => n.trim().toLowerCase()));
   const available = [...usedNames].filter((n) => !exclude.has(n.trim().toLowerCase()));
-  if (available.length === 0) return DEFAULT_NAMES[0];
-  return available[Math.floor(Math.random() * available.length)];
+  if (available.length === 0) return humanCase(DEFAULT_NAMES[0], rng);
+  return humanCase(available[Math.floor(rng() * available.length)], rng);
+}
+
+/**
+ * The casing a phone gives a typed name, drawn anew for every seat, AI or human alike: mostly a capital first letter
+ * (keyboards capitalise it), sometimes all lower case. A name with a capital inside (« Thom2 » aside) is kept as typed.
+ */
+export function humanCase(name: string, rng: () => number = Math.random): string {
+  if (/\p{Lu}/u.test(name.slice(1))) return name;
+  const lower = name.toLowerCase();
+  return rng() < 0.7 ? lower.charAt(0).toUpperCase() + lower.slice(1) : lower;
 }
