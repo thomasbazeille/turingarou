@@ -275,16 +275,43 @@ export class BotDirector {
     const rank = Math.floor(unitOf(`${o.key}:rank`) * (humans().seated + 1));
     // Rank 0 answers before the humans: early, within ANSWER_EARLY_SPREAD_MS of the floor.
     const early = o.floor + unitOf(`${o.key}:early`) * ANSWER_EARLY_SPREAD_MS;
+    // An answer given while this one waits may say the same: it is redrafted at once, while time is left, rather than
+    // found at the deadline (2026-12-13: a bot waiting for a human who never answered dropped its twin of « bleu ? »
+    // 3 s before the end and gave no answer).
+    let current = text;
+    let redo = o.redo;
+    let redrafting = false;
+    const repeats = () => this.room.state().answers.some((a) => a.playerId !== botId && isSameAnswer(current, a.answer));
+    const land = () => this.submitUnlessRepeat(botId, botName, current, alive, { deadline: o.deadline, redo });
     const check = (): void => {
       if (!alive()) return;
-      const h = humans();
       const now = this.now();
+      if (!redrafting && redo && o.deadline - now >= ANSWER_REDO_MIN_MS && repeats()) {
+        const again = redo;
+        redo = undefined;
+        redrafting = true;
+        this.logEvent(botName, 'gate_regen', 'repeat_while_waiting', current.slice(0, 160));
+        again()
+          .then((next) => {
+            redrafting = false;
+            if (next) current = next;
+          })
+          .catch((err) => {
+            redrafting = false;
+            this.logEvent(botName, 'answer_error', String(err).slice(0, 160));
+          });
+      }
+      if (redrafting && now < o.deadline) {
+        this.timers.after(Math.min(400, o.deadline - now), check);
+        return;
+      }
+      const h = humans();
       const ready = rank === 0 ? now >= early : h.answered >= Math.min(rank, h.seated);
       if (ready || now >= o.deadline) {
         const gap = rank === 0 ? 0 : 800 + unitOf(`${o.key}:gap:${h.answered}`) * 2700;
         const at = Math.min(o.deadline, Math.max(o.floor, now + gap));
-        if (at <= now) this.submitUnlessRepeat(botId, botName, text, alive, o);
-        else this.timers.after(at - now, () => this.submitUnlessRepeat(botId, botName, text, alive, o));
+        if (at <= now) land();
+        else this.timers.after(at - now, land);
         return;
       }
       this.timers.after(Math.min(400, o.deadline - now), check);

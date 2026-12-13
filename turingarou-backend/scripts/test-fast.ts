@@ -216,4 +216,34 @@ await test('a bot answer that a human repeated meanwhile is redrafted, never pos
   }
 });
 
+await test('a bot whose held answer a human repeats redrafts while it waits, and still answers (seeded rooms)', async () => {
+  // 2026-12-13: a bot waiting for a human who never answered found its twin of « bleu ? » 3 s before the end, dropped
+  // it and gave no answer.
+  for (let seed = 1; seed <= 8; seed++) {
+    let calls = 0;
+    const model: ChatProvider = {
+      name: 'Fake/blue',
+      model: 'blue',
+      supportsJson: true,
+      chat: async () => {
+        calls++;
+        const text = calls === 1 ? 'un bleu' : ['noir je crois', 'jsp gris', 'vert foncé', 'blanc cassé', 'aucune idée'][calls % 5];
+        return { text, finishReason: 'stop', latencyMs: 1, provider: 'Fake/blue', model: 'blue' };
+      },
+    };
+    const clock = new ManualClock({ flush: true });
+    const { io } = payloadEmits();
+    const r = await testRoomWithHumans(`BL-${seed}`, io, { clock, rng: makeSeededRng(seed), humans: 2, table: FAST_TABLE, providers: [model] });
+    const humans = r.room.getState().players.filter((p) => p.type === 'human');
+    await clock.advance(1000);
+    r.room.addAnswer(humans[0].id, 'bleu ?');
+    await clock.advance(FAST_QUESTION_PHASE_MS);
+    const answers = r.room.getState().answersByRound?.[1] ?? r.room.getState().answers;
+    const bots = r.room.getState().players.filter((p) => p.type !== 'human').map((p) => p.id);
+    const missing = bots.filter((id) => !answers.some((a) => a.playerId === id));
+    assert.deepEqual(missing, [], `seed ${seed}: ${missing.length} bot(s) gave no answer`);
+    assert.ok(!answers.some((a) => a.playerId !== humans[0].id && /^un bleu$/i.test(a.answer)), `seed ${seed}: a twin of « bleu ? » was posted`);
+  }
+});
+
 finish();
