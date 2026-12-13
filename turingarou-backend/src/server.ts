@@ -7,6 +7,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GameRoom, TableChoice, TableOptions, parseTableChoice } from './game/GameRoom.js';
+import { RecentQuestions } from './game/QuestionBank.js';
 import { DuelQueue } from './game/duel.js';
 import { systemClock } from './game/clock.js';
 import { REMATCH_WINDOW_MS, RematchLink, newRoomCode, rematchTable, routeRematch } from './game/rematch.js';
@@ -59,8 +60,12 @@ const gameRooms = new Map<string, GameRoom>();
 // Set once at boot, below, before any socket can open a room.
 let voiceStatus = { tts: false, stt: false };
 
+// One memory of the questions asked, shared by every room: friends playing game after game saw them come back.
+const recentQuestions = new RecentQuestions();
+
 function createRoom(roomId: string, aiCount: number, table: TableOptions = {}): GameRoom {
   const room: GameRoom = new GameRoom(roomId, io, llmProviders, aiCount, {
+    recentQuestions,
     onVacant: () => {
       if (gameRooms.get(roomId) !== room) return;
       gameRooms.delete(roomId);

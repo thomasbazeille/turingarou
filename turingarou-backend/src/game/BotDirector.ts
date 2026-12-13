@@ -6,7 +6,7 @@ import { BotView, RoundRecord } from './botContext.js';
 import { ANSWER_REGISTERS, DecisionCue, DirectAddress } from './botPrompts.js';
 import { Clock, TimerHandle, Timers } from './clock.js';
 import { addressedTo } from './directAddress.js';
-import { checkMessage, isSameAnswer } from './formGate.js';
+import { checkMessage, clashWithBots, isSameAnswer } from './formGate.js';
 import { detectHijack } from './hijackGuard.js';
 import {
   botFloorWaitMs,
@@ -137,6 +137,8 @@ interface Job {
   timer: TimerHandle | null;
   /** The message the line answers (the direct address, else the trigger line), a candidate for a reply quote. */
   quote: GameMessage | null;
+  /** The line once written, until it is posted or dropped: the other bots see it while they decide. */
+  draft?: string;
 }
 
 interface Slot {
@@ -554,6 +556,7 @@ export class BotDirector {
   private schedulePost(slot: Slot, job: Job, epoch: number, text: string, delay: number): void {
     this.timers.cancel(job.timer);
     job.stage = 'scheduled';
+    job.draft = text;
     const attempt = () => {
       job.timer = null;
       if (!this.isLive(epoch, 'discussion') || slot.job !== job) return;
@@ -569,6 +572,15 @@ export class BotDirector {
           job.timer = this.timers.after(wait, attempt);
           return;
         }
+      }
+      // Checked again at posting time, against the bot lines posted while this one was typed (2026-12-13: two bots
+      // copied the same line at once).
+      const botLines = this.discussionMessages().filter((m) => m.playerId !== slot.bot.id && this.isBot(m.playerId)).slice(-6).map((m) => m.content);
+      const clash = clashWithBots(text, botLines);
+      if (clash) {
+        this.logEvent(slot.bot.name, 'post_drop', clash, text.slice(0, 160));
+        this.release(slot, job);
+        return;
       }
       const posted = this.room.postMessage(slot.bot.id, text, this.quoteFor(slot, job, text));
       this.release(slot, job);
@@ -597,6 +609,7 @@ export class BotDirector {
   }
 
   private release(slot: Slot, job: Job): void {
+    job.draft = undefined;
     if (slot.job === job) slot.job = null;
   }
 
@@ -739,6 +752,9 @@ export class BotDirector {
       messages: s.messages,
       activePlayerIds: new Set(active.map((p) => p.id)),
       botIds: new Set(this.slots.keys()),
+      // The bots see each other's next line before it is posted (Thomas, 2026-12-13: « que les IAs voient secrètement
+      // ce qu'elles vont faire »): two of them copied the same answer into the chat at once.
+      pendingDrafts: () => [...this.slots.values()].flatMap((s) => (s.job?.draft ? [{ botId: s.bot.id, text: s.job.draft }] : [])),
       eliminatedNames: s.players.filter((p) => p.isEliminated).map((p) => p.username),
       aiRemaining: active.filter((p) => p.type === 'ai').length,
       history: this.room.history(),

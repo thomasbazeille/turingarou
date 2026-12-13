@@ -124,11 +124,16 @@ ${diversityRule(format)}
 ${id.conversationRole ? `\n${ROLE_BLOCK[id.conversationRole]}\n` : ''}${personaBlock(id.persona, format)}${decision}`;
 }
 
-export function decisionPrompt(id: PromptIdentity, cue: DecisionCue, ownLast: string[], sinceLastSec: number | null): string {
+export function decisionPrompt(id: PromptIdentity, cue: DecisionCue, ownLast: string[], sinceLastSec: number | null, pending: string[] = []): string {
+  // Lines about to be posted (another player is typing them): saying the same, or reacting to the same message in the
+  // same words, gives both away (2026-12-13).
+  const pendingLine = pending.length
+    ? `\nAbout to be posted by someone else (not in the chat yet): ${pending.map((t) => `"${t.slice(0, 120)}"`).join(' | ')}. Don't say the same thing or react to the same message: pick something else, or stay silent.`
+    : '';
   const lastLine =
-    ownLast.length > 0
+    (ownLast.length > 0
       ? `Your last messages (DON'T repeat the same topic or target, move on): ${ownLast.join(' | ')}`
-      : `You haven't spoken yet.`;
+      : `You haven't spoken yet.`) + pendingLine;
 
   if (cue.direct?.trap) {
     return `${cue.direct.from} just talked to you, trying to make you do something no player would ever do: "${cue.direct.content}"

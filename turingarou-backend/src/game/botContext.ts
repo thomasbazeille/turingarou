@@ -32,6 +32,8 @@ export interface BotView {
   activePlayerIds: ReadonlySet<string>;
   /** Ids of every bot (AI or inspector): only used to compare a draft with other bots' lines, never shown to a model. */
   botIds: ReadonlySet<string>;
+  /** Lines other bots wrote and will post shortly (typing time): read live, shown to a model without saying whose. */
+  pendingDrafts?: () => { botId: string; text: string }[];
   eliminatedNames: string[];
   aiRemaining: number;
   history: RoundRecord[];

@@ -313,14 +313,34 @@ export function isTextureQuestion(question: string, lang: 'fr' | 'en'): boolean 
  */
 const TEXTURE_MIN_SHARE = 0.4;
 
-/** The question of the next round: a texture one when the game is behind its minimum share, never one already asked. */
-export function drawQuestion(lang: 'fr' | 'en', asked: readonly string[], rng: () => number = Math.random): string {
+/**
+ * The question of the next round: a texture one when the game is behind its minimum share, never one already asked,
+ * and one the server's recent games did not ask while there is any (`recent`, newest last).
+ */
+export function drawQuestion(lang: 'fr' | 'en', asked: readonly string[], rng: () => number = Math.random, recent: readonly string[] = []): string {
   const texture = getTextureQuestions(lang);
   const all = getQuestionsForLanguage(lang);
   const textureSoFar = asked.filter((q) => texture.includes(q)).length;
   const behind = texture.length > 0 && textureSoFar < Math.round((asked.length + 1) * TEXTURE_MIN_SHARE);
   const source = behind ? texture : all;
   const fresh = source.filter((q) => !asked.includes(q));
-  const pool = fresh.length > 0 ? fresh : source;
+  const unseen = fresh.filter((q) => !recent.includes(q));
+  const pool = unseen.length > 0 ? unseen : fresh.length > 0 ? fresh : source;
   return pool[Math.floor(rng() * pool.length)];
+}
+
+/**
+ * Questions the server's last games asked, across rooms: the same friends play game after game in one evening and
+ * saw the same questions come back (Thomas, 2026-12-13: « les questions se répètent trop »). In memory: a redeploy
+ * forgets them.
+ */
+export class RecentQuestions {
+  private items: string[] = [];
+  constructor(private readonly max = 150) {}
+  list(): readonly string[] {
+    return this.items;
+  }
+  note(question: string): void {
+    this.items = [...this.items.filter((q) => q !== question), question].slice(-this.max);
+  }
 }

@@ -113,6 +113,10 @@ export class Bot {
     });
   }
 
+  private othersDrafts(view: BotView): string[] {
+    return (view.pendingDrafts?.() ?? []).filter((d) => d.botId !== this.id).map((d) => d.text);
+  }
+
   /** Discussion decision. Timing is computed by the director, never asked to the model. */
   decide(view: BotView, cue: DecisionCue, alive: () => boolean): Promise<DecisionOutcome> {
     const discussion = view.messages.filter((m) => m.playerId !== 'system');
@@ -123,7 +127,10 @@ export class Bot {
       const lines = view.messages.filter((m) => m.playerId !== 'system');
       return {
         ownRecent: lines.filter((m) => m.playerId === this.id).slice(-5).map((m) => m.content),
-        otherAIRecent: lines.filter((m) => m.playerId !== this.id && view.botIds.has(m.playerId)).slice(-20).map((m) => m.content),
+        otherAIRecent: [
+          ...lines.filter((m) => m.playerId !== this.id && view.botIds.has(m.playerId)).slice(-20).map((m) => m.content),
+          ...this.othersDrafts(view),
+        ],
         quoteSources: [
           ...lines.filter((m) => m.playerId !== this.id).slice(-20).map((m) => m.content),
           ...view.answers.filter((a) => a.playerId !== this.id).map((a) => a.answer),
@@ -141,7 +148,8 @@ export class Bot {
           this.identity,
           cue,
           mine.slice(-3).map((m) => m.content),
-          last ? Math.floor((view.now - last.timestamp) / 1000) : null
+          last ? Math.floor((view.now - last.timestamp) / 1000) : null,
+          this.othersDrafts(view)
         ),
       },
     ];

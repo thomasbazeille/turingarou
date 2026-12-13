@@ -70,6 +70,8 @@ export interface GameRoomDeps {
   onVacant: () => void;
   /** Voice of the server when the room opens: every line spoken (tts), push-to-talk offered (stt). Logged per game. */
   voice: { tts: boolean; stt: boolean };
+  /** Questions of the server's recent games, avoided while others remain; the server passes one shared memory. */
+  recentQuestions?: { list(): readonly string[]; note(question: string): void };
 }
 
 const defaultDeps: GameRoomDeps = {
@@ -1352,7 +1354,9 @@ export class GameRoom {
 
   private getRandomQuestion(): string {
     const asked = [...this.questionsByRound.values()];
-    return drawQuestion(this.state.language === 'en' ? 'en' : 'fr', asked, this.deps.rng);
+    const q = drawQuestion(this.state.language === 'en' ? 'en' : 'fr', asked, this.deps.rng, this.deps.recentQuestions?.list() ?? []);
+    this.deps.recentQuestions?.note(q);
+    return q;
   }
 
   private emitState(): void {

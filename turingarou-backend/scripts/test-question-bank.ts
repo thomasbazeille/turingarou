@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { drawQuestion, getQuestionsForLanguage, getTextureQuestions, isTextureQuestion } from '../src/game/QuestionBank.js';
+import { RecentQuestions, drawQuestion, getQuestionsForLanguage, getTextureQuestions, isTextureQuestion } from '../src/game/QuestionBank.js';
 import { makeSeededRng } from '../src/game/humanTiming.js';
 import { finish, test } from './testkit.js';
 
@@ -50,6 +50,33 @@ for (const lang of ['fr', 'en'] as const) {
 test('a letter-counting trap is not a texture question', () => {
   assert.equal(isTextureQuestion("Combien de 'e' dans 'néanmoins' ?", 'fr'), false);
   assert.equal(isTextureQuestion("How many 'e's in 'nevertheless'?", 'en'), false);
+});
+
+await test('five games in a row share no question while the bank has unseen ones (FR, seeded)', () => {
+  // 2026-12-13: friends playing game after game saw the same questions come back.
+  const recent = new RecentQuestions();
+  const rng = makeSeededRng(7);
+  const seen: string[] = [];
+  for (let game = 0; game < 5; game++) {
+    const asked: string[] = [];
+    for (let round = 0; round < 7; round++) {
+      const q = drawQuestion('fr', asked, rng, recent.list());
+      asked.push(q);
+      recent.note(q);
+    }
+    seen.push(...asked);
+  }
+  assert.equal(new Set(seen).size, seen.length, `${seen.length - new Set(seen).size} question(s) came back within 5 games`);
+});
+
+await test('once every texture question was asked recently, a game still gets its texture share (no dead end)', () => {
+  const recent = new RecentQuestions(1000);
+  for (const q of getTextureQuestions('fr')) recent.note(q);
+  const asked: string[] = [];
+  const rng = makeSeededRng(3);
+  for (let round = 0; round < 7; round++) asked.push(drawQuestion('fr', asked, rng, recent.list()));
+  assert.ok(asked.filter((q) => isTextureQuestion(q, 'fr')).length >= 3, 'the texture share fell under 3 of 7');
+  assert.equal(new Set(asked).size, 7, 'a question repeated within the game');
 });
 
 finish();
