@@ -413,6 +413,7 @@
     .sc-msg.sc-cont .sc-name { display: none; }
     .sc-msg.sc-cont .sc-dot { visibility: hidden; }
     .sc-mention { font-weight: 700; }
+    .vote-immune-note { font-size: 11px; color: #fbbf24; margin: 6px 4px 0; line-height: 1.35; }
 
     /* Live typing: blinking cursor while a line is being written out */
     .typing-cursor::after { content: '▌'; margin-left: 1px; animation: typing-blink 0.9s steps(2, start) infinite; }
@@ -2355,7 +2356,7 @@ h.innerHTML='';
 orderedPlayers.forEach(p=>{
 const im=p.id===G.im;
 const va=Object.entries(G.v).filter(([vi,vf])=>vf===p.id).map(([vi])=>G.p.find(px=>px.id===vi)?.username||'?');
-const vt=va.length>0?(G.lang==='fr'?'Voté par : ':'Voted by: ')+va.join(', '):(G.lang==='fr'?'Aucun vote':'No votes');
+const vt=(im?(G.lang==='fr'?'Immunisé cette manche (tiré au hasard). ':'Immune this round (drawn at random). '):'')+(va.length>0?(G.lang==='fr'?'Voté par : ':'Voted by: ')+va.join(', '):(G.lang==='fr'?'Aucun vote':'No votes'));
 const vi=p.hasVoted?'<div style="position:absolute;top:-3px;right:-3px;width:18px;height:18px;background:#22c55e;border-radius:50%;border:2px solid #000;display:flex;align-items:center;justify-content:center;font-size:10px;z-index:10;">✓</div>':'';
 let ah='';
 if(im){
@@ -3047,6 +3048,10 @@ function renderVotePanel(ap){
       + '<div class="vote-actions"><button type="button" class="vote-btn" id="vote-btn"' + (G.voteSel ? '' : ' disabled') + '>' + confirm + '</button>'
       + (G.voteSel ? '<button type="button" class="vote-cancel" id="vote-cancel">' + (fr ? 'Annuler' : 'Cancel') + '</button>' : '') + '</div>';
   }
+  // The immune player is left out of the choices: say who and why (2026-12-13: « pourquoi je peux pas voter Jordan ? »,
+  // and the heart-shaped avatar read as « un cœur donne l'immunité »).
+  const imm = G.im ? ap.find(function(p){ return p.id === G.im; }) : null;
+  if (imm) h += '<div class="vote-immune-note">🛡 ' + escHtml(imm.username) + (fr ? ' est immunisé cette manche (tiré au hasard) : on ne peut pas voter contre lui.' : ' is immune this round (drawn at random): no vote against them.') + '</div>';
   h += '<div class="vote-count">' + countTxt + '</div>';
   panel.innerHTML = h;
   panel.querySelectorAll('.vote-choice').forEach(function(b){
@@ -3367,7 +3372,7 @@ if(sub)sub.textContent=anyVote?(fr?'Égalité — aucune élimination':'Tie — 
 document.getElementById('voted-by-list').textContent=anyVote?(fr?'Les votes sont à égalité':'Votes are tied'):(fr?'Tout le monde s\'est abstenu':'Everyone abstained');
 }
 applyEndStage(false);
-document.getElementById('immunity-label').textContent=fr?'Immunité':'Immunity';
+document.getElementById('immunity-label').textContent=fr?'Immunité, tirée au hasard : protégé au prochain vote':'Immunity, drawn at random: safe at the next vote';
 document.getElementById('no-immunity').textContent=fr?'Pas d\'immunité cette manche':'No immunity this round';
 if(ip){
 const ib=document.getElementById('immunity-badge');
