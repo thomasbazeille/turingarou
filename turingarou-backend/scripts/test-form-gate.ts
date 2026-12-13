@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkMessage, sanitizeMessage, similarity, contentWords, drawStyleHabits } from '../src/game/formGate.js';
+import { checkMessage, clashWithBots, sanitizeMessage, sharedRun, similarity, contentWords, drawStyleHabits } from '../src/game/formGate.js';
 import type { GateContext, GateReason, StyleHabits } from '../src/game/formGate.js';
 import { drawStyleProfile } from '../src/game/aiSpeech.js';
 // probeProfiled has an even length: this file has always used the upper median there, not the averaged one.
@@ -225,6 +225,17 @@ test('sanitizeMessage: repairs without rejecting', () => {
 });
 
 // --- runner: unit cases ---
+// 2026-12-13, room L3JSRT: both AIs quoted a player's answer word for word and were named at once.
+const CARIBOU = 'un caribou qui mangeait du skyr sous une tente';
+test('echo: a line copying 5+ words of an answer is rejected', () =>
+  rejects("le caribou qui mange du skyr sous une tente hugo t'as fumé quoi avant de dormir", 'verbatim_echo', { quoteSources: [CARIBOU] }));
+test('echo: pointing at it in a few words passes', () => ok("le caribou au skyr mdr hugo t'as fumé quoi", { quoteSources: [CARIBOU] }));
+test('echo: a short common run (« comme une pierre ») passes', () => ok('"comme une pierre" pauline oulala', { quoteSources: ["Aucune idee, j'ai dormi comme une pierre"] }));
+test('echo: sharedRun counts the copied words', () => assert.ok(sharedRun('Le caribou qui mange du skyr sous une tente', CARIBOU) >= 5));
+test('clash: the second bot line copying the first is caught at posting time', () =>
+  assert.notEqual(clashWithBots("le caribou qui mange du skyr sous une tente hugo t'as fumé quoi", ['Le caribou qui mange du skyr sous une tente']), null));
+test('clash: an unrelated line passes', () => assert.equal(clashWithBots('perso je vote taylor', ['Le caribou qui mange du skyr sous une tente']), null));
+
 let failures = 0;
 for (const c of cases) {
   try {

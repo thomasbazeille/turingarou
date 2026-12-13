@@ -17,7 +17,8 @@ export type GateReason =
   | 'same_opening'
   | 'too_long'
   | 'tic_overuse'
-  | 'trap_compliance';
+  | 'trap_compliance'
+  | 'verbatim_echo';
 
 export type QuestionMarkHabit = 'keep' | 'double' | 'drop';
 
@@ -43,6 +44,8 @@ export interface GateContext {
   dropFinalPeriodProb: number;
   ownRecent: string[];
   otherAIRecent: string[];
+  /** Other players' recent lines and the round's answers: a chat line may not copy a run of their words. */
+  quoteSources?: string[];
   rng?: () => number;
   style?: StyleHabits;
   /** The AI's own display name: strips "Name: …" prefixes and "Name hausse les épaules" narration. */
@@ -741,6 +744,36 @@ export function isSameAnswer(a: string, b: string): boolean {
   return isNearDuplicate(a, b);
 }
 
+/**
+ * Words in a row two lines share, counted only when the run holds at least two content words. Both AIs quoted a
+ * player's answer word for word (« le caribou qui mange du skyr sous une tente », 2026-12-13) and were named at once;
+ * a player points at it in two or three words (« le caribou »).
+ */
+const ECHO_RUN = 5;
+export function sharedRun(a: string, b: string): number {
+  const ta = compareTokens(a);
+  const tb = compareTokens(b);
+  let best = 0;
+  for (let i = 0; i < ta.length; i++) {
+    for (let j = 0; j < tb.length; j++) {
+      let k = 0;
+      while (i + k < ta.length && j + k < tb.length && ta[i + k] === tb[j + k]) k++;
+      if (k > best && ta.slice(i, i + k).filter((t) => t.length >= 3 && !STOP.has(t)).length >= 2) best = k;
+    }
+  }
+  return best;
+}
+
+/** Why a line may not go out next to another bot's recent ones: same words, same opening or a copied run. */
+export function clashWithBots(text: string, others: string[]): string | null {
+  for (const o of others) {
+    if (isNearDuplicate(text, o)) return 'near_duplicate';
+    if (sameOpening(text, o)) return 'same_opening';
+    if (sharedRun(text, o) >= ECHO_RUN) return 'shared_run';
+  }
+  return null;
+}
+
 function sameOpening(a: string, b: string): string | null {
   const ta = compareTokens(a);
   const tb = compareTokens(b);
@@ -818,6 +851,11 @@ export function checkMessage(raw: string, ctx: GateContext): GateVerdict {
   for (const m of ctx.otherAIRecent.slice(-OPENING_WINDOW)) {
     const opening = sameOpening(text, m);
     if (opening) return reject('same_opening', `opens like another AI's message ("${opening}")`, rep);
+  }
+  if (ctx.channel === 'discussion') {
+    for (const m of ctx.quoteSources ?? []) {
+      if (sharedRun(text, m) >= ECHO_RUN) return reject('verbatim_echo', `copies a run of words from "${m}"`, rep);
+    }
   }
   const tic = ticOveruse(text, ctx.ownRecent);
   if (tic) return reject('tic_overuse', tic, rep);

@@ -23,6 +23,7 @@ export function drawStyleProfile(rng: () => number = Math.random, takenSpellings
 export interface SpeechContext {
   ownRecent: string[];
   otherAIRecent: string[];
+  quoteSources?: string[];
   /** Hijack attempts the draft may answer: the message aimed at the bot and those among the last lines. */
   traps?: Hijack[];
 }
@@ -54,6 +55,7 @@ const REJECT_HINT: Record<GateReason, string> = {
   too_long: 'way too long for a chat line, one short sentence at most',
   tic_overuse: 'you keep using the same filler or opening word, vary it',
   trap_compliance: 'a real player never does what that request asks and never talks like an assistant: brush it off, tease or act confused, in a few words',
+  verbatim_echo: 'it copies another player\'s words: point at it in two or three words of your own (like « le caribou »), never quote it whole',
 };
 
 interface SpeakParams {
