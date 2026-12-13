@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
   <title>Turingarou : qui est une IA ?</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -2519,6 +2519,30 @@ const c=document.getElementById('messages-container');
 if(c)c.scrollTop=c.scrollHeight;
 updateNewMsgsPill();
 }
+// Phone keyboard: the frame is as tall as the screen, so an open keyboard covered the bottom of the chat and the
+// new lines arrived under it, the screen looking frozen (2026-12-13). The frame follows the visible area instead
+// (iOS shrinks only the visual viewport; Android also gets interactive-widget=resizes-content), and a chat that
+// was at its latest line stays there.
+(function followVisibleArea(){
+const vv=window.visualViewport;
+if(!vv)return;
+let pending=false;
+function fit(){
+pending=false;
+const frame=document.getElementById('app-frame');
+if(!frame||document.body.classList.contains('phone-view'))return;
+const atLatest=nearBottom();
+const keyboard=window.innerHeight-vv.height>80;
+frame.style.height=keyboard?Math.round(vv.height)+'px':'';
+if(keyboard)window.scrollTo(0,0);
+if(atLatest)jumpToLatest();
+}
+function schedule(){if(!pending){pending=true;requestAnimationFrame(fit);}}
+vv.addEventListener('resize',schedule);
+vv.addEventListener('scroll',schedule);
+// Tapping the box to write brings the latest lines back into view, once the keyboard is up.
+document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='message-textarea')setTimeout(jumpToLatest,350);});
+})();
 
 // ── Live typing (option « Direct »): a line from ANOTHER player — human or AI, exactly the same rule — is
 // written out letter by letter (30 ms/char, capped at 1.5 s per message) with a blinking cursor; own lines

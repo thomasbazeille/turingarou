@@ -3,7 +3,7 @@ import { GameFormat, GameMessage, GameRoomState } from '../types/game.types.js';
 import { AISpeechEvent, AnswerClaims, speechGate } from './aiSpeech.js';
 import { Bot } from './Bot.js';
 import { BotView, RoundRecord } from './botContext.js';
-import { DecisionCue, DirectAddress } from './botPrompts.js';
+import { ANSWER_REGISTERS, DecisionCue, DirectAddress } from './botPrompts.js';
 import { Clock, TimerHandle, Timers } from './clock.js';
 import { addressedTo } from './directAddress.js';
 import { checkMessage } from './formGate.js';
@@ -21,6 +21,18 @@ import {
   skipProbability,
   voteDelay,
 } from './humanTiming.js';
+
+/** Gap between two bots starting their answer drafts, so the later prompts can name the earlier drafts. */
+const ANSWER_STAGGER_MS = 3000;
+
+function shuffled<T>(items: readonly T[], rng: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 /** No bot line in the last 10 s of a discussion: a message landing while the vote opens reads as scripted. */
 export const DISCUSSION_LOCK_MS = 10000;
@@ -192,21 +204,32 @@ export class BotDirector {
       taken: () => [...this.room.state().answers.map((a) => a.answer), ...drafted],
       claim: (text) => drafted.push(text),
     };
+    // A different register per bot this round, and the drafts started a few seconds apart so each prompt names the
+    // answers already given or drafted: the same model otherwise lands on the same idea for every bot.
+    const registers = shuffled(ANSWER_REGISTERS, this.deps.rng);
+    const staggerMs = Math.min(ANSWER_STAGGER_MS, (format.questionSec * 1000) / 8);
     // Each answer lands at its own target time as soon as ITS model returns: no barrier on the slowest provider,
     // no shared gate that made every bot answer in the same burst.
-    for (const slot of this.activeSlots()) {
+    this.activeSlots().forEach((slot, i) => {
       const due = startedAt + answerTarget(this.deps.rng, format.questionSec * 1000);
-      slot.bot
-        .answer(this.view(), alive, claims)
-        .then((text) => {
-          if (!text || !alive()) return;
-          const wait = Math.max(200 + this.deps.rng() * 800, due - this.now());
-          this.timers.after(wait, () => {
-            if (alive()) this.room.submitAnswer(slot.bot.id, text);
-          });
-        })
-        .catch((err) => this.logEvent(slot.bot.name, 'answer_error', String(err).slice(0, 160)));
-    }
+      const register = registers[i % registers.length];
+      const draft = (): void => {
+        if (!alive()) return;
+        slot.bot
+          .answer(this.view(), alive, claims, register)
+          .then((text) => {
+            if (!text || !alive()) return;
+            const wait = Math.max(200 + this.deps.rng() * 800, due - this.now());
+            this.timers.after(wait, () => {
+              if (alive()) this.room.submitAnswer(slot.bot.id, text);
+            });
+          })
+          .catch((err) => this.logEvent(slot.bot.name, 'answer_error', String(err).slice(0, 160)));
+      };
+      const delay = Math.min(i * staggerMs, format.questionSec * 1000 * 0.4);
+      if (delay === 0) draft();
+      else this.timers.after(delay, draft);
+    });
   }
 
   startDiscussion(): void {

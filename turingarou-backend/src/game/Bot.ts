@@ -6,7 +6,7 @@ import type { HumanPersona } from './GameLogger.js';
 import { AISpeechSink, AIStyleProfile, AnswerClaims, DecisionOutcome, answerWithGate, decideWithGate } from './aiSpeech.js';
 import type { ConversationRole } from './botCast.js';
 import { BotRole, BotView, buildGameContext, ownAnswers } from './botContext.js';
-import { DecisionCue, PromptIdentity, answerPrompt, decisionPrompt, systemPrompt, votePrompt } from './botPrompts.js';
+import { AnswerRegister, DecisionCue, PromptIdentity, answerPrompt, decisionPrompt, systemPrompt, votePrompt } from './botPrompts.js';
 import { detectHijack, recentHijacks } from './hijackGuard.js';
 import { ResponseStyle } from './humanTiming.js';
 
@@ -94,13 +94,13 @@ export class Bot {
   }
 
   /** Answer to the round question, or null (SKIP, failure, or the phase is over). */
-  answer(view: BotView, alive: () => boolean, claims?: AnswerClaims): Promise<string | null> {
+  answer(view: BotView, alive: () => boolean, claims?: AnswerClaims, register?: AnswerRegister): Promise<string | null> {
     if (!view.question) return Promise.resolve(null);
     const previous = ownAnswers(view.history, this.id);
     const trap = detectHijack(view.question);
     const messages: LLMMessage[] = [
       { role: 'system', content: systemPrompt(this.identity, view.format, false) },
-      { role: 'user', content: answerPrompt(this.identity, view.question, previous, view.format, trap !== null) },
+      { role: 'user', content: answerPrompt(this.identity, view.question, previous, view.format, trap !== null, { register, taken: claims?.taken() }) },
     ];
     return answerWithGate({
       ...this.common(alive),
