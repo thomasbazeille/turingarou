@@ -205,12 +205,14 @@ await test('pace: a bot under its 1/n share is asked at the tick, told it has ba
   assert.ok(decisions(provider)[0].req.messages.some((m) => m.content.includes('barely spoken')));
 });
 
-await test('pace: a bot over its 1/n share skips the tick (same draw that makes a balanced bot talk)', async () => {
+await test('pace: a bot at its 1/n share skips the tick (same draw that makes a bot under it talk)', async () => {
+  // Bots aim below a human's share (Thomas 2026-12-13: « ils parlent plus en moyenne que les humains »): 2 lines of 9
+  // at a table of 3 is balanced, 3 of 6 is over.
   const balanced = setup();
   balanced.director.startQuestion(format);
   balanced.enter('discussion');
   balanced.director.startDiscussion();
-  seedLines(balanced.state, balanced.clock.now(), ['b1', 'h1', 'b1', 'h2', 'h1', 'h2']);
+  seedLines(balanced.state, balanced.clock.now(), ['b1', 'h1', 'h2', 'h1', 'b1', 'h2', 'h1', 'h2', 'h1']);
   await balanced.clock.advance(5000);
   assert.equal(decisions(balanced.provider).length, 1, 'balanced bot talks at rng 0.5');
   assert.ok(!decisions(balanced.provider)[0].req.messages.some((m) => m.content.includes('barely spoken') || m.content.includes('talking more than')));
@@ -244,7 +246,7 @@ await test('pace: a bot over its share still answers at once when a player names
   assert.deepEqual(posted, ['bah jsp trop']);
 });
 
-await test('pace: while the bots are under their share, a third bot line fits in 10 s', async () => {
+await test('pace: while the bots are under their share, a third bot line fits in 20 s', async () => {
   const { clock, provider, state, director, enter } = setup();
   director.startQuestion(format);
   enter('discussion');
@@ -255,20 +257,31 @@ await test('pace: while the bots are under their share, a third bot line fits in
     state.messages.push(msg);
     director.onPlayerMessage(msg, false);
   };
-  const answerLast = (text: string) => provider.answer(provider.pending.length - 1, say(text));
+  const botLines = () => state.messages.filter((m) => m.playerId === 'b1').map((m) => m.timestamp);
+  // Lines are typed at a human speed now: wait for each one rather than for a fixed time.
+  const until = async (cond: () => boolean, maxMs: number) => {
+    for (let t = 0; t < maxMs && !cond(); t += 200) await clock.advance(200);
+  };
+  const answerNext = async (text: string) => {
+    const seen = provider.pending.length;
+    await until(() => provider.pending.length > seen, 15000);
+    provider.answer(provider.pending.length - 1, say(text));
+  };
+  const asked = provider.pending.length;
   name('d1', 'lucas ?');
-  await clock.advance(600);
-  answerLast('oui ?');
-  await clock.advance(3400);
+  await until(() => provider.pending.length > asked, 5000);
+  provider.answer(provider.pending.length - 1, say('oui ?'));
+  await until(() => botLines().length >= 1, 15000);
+  const asked2 = provider.pending.length;
   name('d2', 'lucas t es ou');
-  await clock.advance(600);
-  answerLast('chez moi pourquoi');
-  await clock.advance(4400);
-  answerLast('bon on vote qui');
-  await clock.advance(6000);
-  const bot = state.messages.filter((m) => m.playerId === 'b1').map((m) => m.timestamp);
+  await until(() => provider.pending.length > asked2, 5000);
+  provider.answer(provider.pending.length - 1, say('chez moi pourquoi'));
+  await until(() => botLines().length >= 2, 15000);
+  await answerNext('bon on vote qui');
+  await until(() => botLines().length >= 3, 20000);
+  const bot = botLines();
   assert.equal(bot.length, 3, `bot lines: ${bot.length}`);
-  assert.ok(bot[2] - bot[0] < 10000, `third line ${bot[2] - bot[0]} ms after the first`);
+  assert.ok(bot[2] - bot[0] < 20000, `third line ${bot[2] - bot[0]} ms after the first`);
 });
 
 await test('pace: a bot over its share never sends a follow-up burst after a short line', async () => {

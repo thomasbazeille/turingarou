@@ -580,7 +580,7 @@
       <label><span id="tc-ais-label">AIs</span><select id="tc-ais" class="setup-input"></select></label>
       <label style="flex:1 1 100%;justify-content:center;cursor:pointer;margin-top:2px;">
         <input type="checkbox" id="tc-fast" style="cursor:pointer;">
-        <span id="tc-fast-label">Partie rapide (discussion 30 s)</span>
+        <span id="tc-fast-label">Partie rapide (discussion 45 s)</span>
       </label>
     </div>
     <!-- Simplified version: the language selector and the table choice move in here, folded and closed -->
@@ -1763,7 +1763,7 @@ const db=document.getElementById('duel-btn');
 if(db){db.disabled=!G.ui;db.textContent=fr?'DUEL 1 CONTRE 1':'1-ON-1 DUEL';}
 document.getElementById('tc-humans-label').textContent=fr?'Humains':'Humans';
 document.getElementById('tc-ais-label').textContent=fr?'IA':'AIs';
-document.getElementById('tc-fast-label').textContent=fr?'Partie rapide (discussion 30 s)':'Quick game (30 s chat)';
+document.getElementById('tc-fast-label').textContent=fr?'Partie rapide (discussion 45 s)':'Quick game (45 s chat)';
 document.getElementById('simple-mode-text').textContent=fr?'Version simplifiée':'Simplified version';
 const t=fr?NOTICE.fr:NOTICE.en;
 document.getElementById('ai-notice').textContent=t.notice;
@@ -1895,7 +1895,7 @@ if(isPrivate){
   sh.textContent=fr?'Partager':'Share';
   const tb=lobby.table;
   const auto=tb?(fr?'Départ automatique à '+tb.humans+' humain'+(tb.humans>1?'s':'')+' ('+tb.ais+' IA). ':'Starts by itself at '+tb.humans+' human'+(tb.humans>1?'s':'')+' ('+tb.ais+' AI'+(tb.ais>1?'s':'')+'). '):'';
-  const fast=tb&&tb.fast?(fr?'Partie rapide (discussion 30 s). ':'Quick game (30 s chat). '):'';
+  const fast=tb&&tb.fast?(fr?'Partie rapide (discussion 45 s). ':'Quick game (45 s chat). '):'';
   document.getElementById('room-code-hint').textContent=auto+fast+(fr?'Envoie le lien à tes amis : il ouvre directement cette salle.':'Send the link to your friends: it opens this room.');
 }
 renderInviteQr(isPrivate);

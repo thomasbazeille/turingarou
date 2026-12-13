@@ -162,7 +162,10 @@ await test('the audience votes of every round land in GameLogData.audienceVotes,
   room.addWatcher('w2');
   const nameOf = (id: string) => room.getState().players.find((p) => p.id === id)!.username;
   const picks: { w1: string; w2: string }[] = [];
-  for (let round = 1; round <= 7; round++) {
+  // As many rounds as the game lasts: whether the bots' votes eliminate someone depends on the run's draws.
+  let rounds = 0;
+  for (let round = 1; round <= 7 && room.getState().phase !== 'gameover'; round++) {
+    rounds = round;
     assert.equal(room.getState().phase, 'question', `round ${round} did not open`);
     clock.advance(QUESTION_PHASE_MS);
     clock.advance(DISCUSSION_PHASE_MS);
@@ -178,11 +181,11 @@ await test('the audience votes of every round land in GameLogData.audienceVotes,
   }
   assert.equal(room.getState().phase, 'gameover');
   assert.equal(saved.length, 1);
-  assert.equal(saved[0].result, 'draw');
+  assert.ok(rounds >= 3, `the game ended after ${rounds} rounds, before the replaced vote of round 3`);
   const av = saved[0].audienceVotes!;
-  assert.equal(av.length, 14, 'a replaced vote was logged twice');
-  assert.deepEqual([...new Set(av.map((v) => v.round))], [1, 2, 3, 4, 5, 6, 7]);
-  for (let round = 1; round <= 7; round++) {
+  assert.equal(av.length, 2 * rounds, 'a replaced vote was logged twice');
+  assert.deepEqual([...new Set(av.map((v) => v.round))], Array.from({ length: rounds }, (_, i) => i + 1));
+  for (let round = 1; round <= rounds; round++) {
     const rows = av.filter((v) => v.round === round);
     assert.deepEqual(rows.map((v) => v.spectator), ['w1', 'w2']);
     assert.deepEqual(rows.map((v) => v.target), [picks[round - 1].w1, picks[round - 1].w2]);

@@ -9,7 +9,6 @@ import { addressedTo } from './directAddress.js';
 import { checkMessage } from './formGate.js';
 import { detectHijack } from './hijackGuard.js';
 import {
-  answerTarget,
   botFloorWaitMs,
   cooldownMs,
   discussionDelay,
@@ -29,10 +28,25 @@ const ANSWER_STAGGER_MS = 3000;
  * Registers of the round's bots: distinct within a round, shifted every round and per room. Drawn from the room id
  * and the round, not from the game's rng, so adding them left every other draw of a game where it was.
  */
-function registersFor(roomId: string, round: number, count: number): (typeof ANSWER_REGISTERS)[number][] {
+function hashOf(text: string): number {
   let h = 0;
-  for (const ch of roomId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const start = h + round * 5;
+  for (const ch of text) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h;
+}
+
+/** A draw in [0, 1) fixed by its key: the game's rng stays untouched, so no other draw of a game moves. */
+function unitOf(key: string): number {
+  return (hashOf(key) % 10007) / 10007;
+}
+
+/** Latest a bot answer may land before the question closes. */
+const ANSWER_DEADLINE_MARGIN_MS = 3000;
+/** Earliest a bot answer may land after its rank's humans answered: reading the question takes a phone user that long. */
+const ANSWER_FLOOR_MS = 6000;
+const ANSWER_EARLY_SPREAD_MS = 4000;
+
+function registersFor(roomId: string, round: number, count: number): (typeof ANSWER_REGISTERS)[number][] {
+  const start = hashOf(roomId) + round * 5;
   return Array.from({ length: count }, (_, i) => ANSWER_REGISTERS[(start + i) % ANSWER_REGISTERS.length]);
 }
 
@@ -214,7 +228,6 @@ export class BotDirector {
     // Each answer lands at its own target time as soon as ITS model returns: no barrier on the slowest provider,
     // no shared gate that made every bot answer in the same burst.
     this.activeSlots().forEach((slot, i) => {
-      const due = startedAt + answerTarget(this.deps.rng, format.questionSec * 1000);
       const register = registers[i % registers.length];
       const draft = (): void => {
         if (!alive()) return;
@@ -222,9 +235,10 @@ export class BotDirector {
           .answer(this.view(), alive, claims, register)
           .then((text) => {
             if (!text || !alive()) return;
-            const wait = Math.max(200 + this.deps.rng() * 800, due - this.now());
-            this.timers.after(wait, () => {
-              if (alive()) this.room.submitAnswer(slot.bot.id, text);
+            this.landAfterHumans(slot.bot.id, text, alive, {
+              key: `${st.roomId}:${st.currentRound}:${i}`,
+              floor: startedAt + ANSWER_FLOOR_MS,
+              deadline: startedAt + format.questionSec * 1000 - ANSWER_DEADLINE_MARGIN_MS,
             });
           })
           .catch((err) => this.logEvent(slot.bot.name, 'answer_error', String(err).slice(0, 160)));
@@ -233,6 +247,38 @@ export class BotDirector {
       if (delay === 0) draft();
       else this.timers.after(delay, draft);
     });
+  }
+
+  /**
+   * A bot answer waits for its rank among the humans: drawn in 0..humans, it lands once that many humans answered (a
+   * moment after the last of them, never before the floor), at its own target time for rank 0, or at the deadline. An
+   * AI gave the first answer nearly every round (Thomas, 2026-12-13: « faire toujours la première réponse c'est
+   * bizarre »); now a bot is first about as often as a human.
+   */
+  private landAfterHumans(botId: string, text: string, alive: () => boolean, o: { key: string; floor: number; deadline: number }): void {
+    const humans = () => {
+      const s = this.room.state();
+      const ids = new Set(s.players.filter((p) => p.type === 'human' && !p.isEliminated).map((p) => p.id));
+      return { seated: ids.size, answered: s.answers.filter((a) => ids.has(a.playerId)).length };
+    };
+    const rank = Math.floor(unitOf(`${o.key}:rank`) * (humans().seated + 1));
+    // Rank 0 answers before the humans: early, within ANSWER_EARLY_SPREAD_MS of the floor.
+    const early = o.floor + unitOf(`${o.key}:early`) * ANSWER_EARLY_SPREAD_MS;
+    const check = (): void => {
+      if (!alive()) return;
+      const h = humans();
+      const now = this.now();
+      const ready = rank === 0 ? now >= early : h.answered >= Math.min(rank, h.seated);
+      if (ready || now >= o.deadline) {
+        const gap = rank === 0 ? 0 : 800 + unitOf(`${o.key}:gap:${h.answered}`) * 2700;
+        const at = Math.min(o.deadline, Math.max(o.floor, now + gap));
+        if (at <= now) this.room.submitAnswer(botId, text);
+        else this.timers.after(at - now, () => { if (alive()) this.room.submitAnswer(botId, text); });
+        return;
+      }
+      this.timers.after(Math.min(400, o.deadline - now), check);
+    };
+    check();
   }
 
   startDiscussion(): void {

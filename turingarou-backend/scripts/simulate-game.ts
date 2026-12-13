@@ -1850,8 +1850,9 @@ function report(results: GameResult[], elapsed: number, games: number, probe: Fl
   const aborted = sum('games_aborted');
   // Per-capita lines of the AIs over those of the other players. Time to Talk (arXiv 2506.05309): the 70B agent posted
   // 2.95 messages per day phase against 4.23 for humans (ratio 0.70) and was spotted at chance (14.86 %); the upper
-  // bound mirrors it (not sourced). At a full table, 0.70-1.30 is an AI share of 0.30-0.44 around 3/8.
-  const RATE_BAND = [0.7, 1.3] as const;
+  // bound mirrors it (not sourced). Since 2026-12-13 the bots aim below a human (Thomas, after a game with friends:
+  // « ils parlent plus en moyenne que les humains »): never above 1.0, the paper's 0.70 inside.
+  const RATE_BAND = [0.45, 1.0] as const;
   const BOT_SHARE_MAX = 2;
   const pacesOf = (rs: GameResult[]) => rs.map((r) => r.pace).filter((p): p is Pace => p !== null);
   const paces = pacesOf(results);

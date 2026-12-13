@@ -123,12 +123,12 @@ export const VOTE_PHASE_MS = 30000;
  */
 export const ENDROUND_MS = 10000;
 /**
- * A fast private table ("Partie rapide" on the home page): 30 s to answer (Thomas 2026-12-13: « pas eu le temps de finir »), a 30 s discussion. The question keeps the 8 s
+ * A fast private table ("Partie rapide" on the home page): 30 s to answer (Thomas 2026-12-13: « pas eu le temps de finir »), a 45 s discussion (30 s was short at 6). The question keeps the 8 s
  * early-end floor and the vote keeps its full length: a shorter vote or floor would move a tell into the fast
  * setting, and the durations stay common to every seat of the room either way.
  */
 export const FAST_QUESTION_PHASE_MS = 30000;
-export const FAST_DISCUSSION_PHASE_MS = 30000;
+export const FAST_DISCUSSION_PHASE_MS = 45000;
 export const FAST_ENDROUND_MS = 7000;
 export const MAX_ROUNDS = 7;
 /** In the lobby a dropped player keeps their seat this long, then frees it so the room can still fill. */

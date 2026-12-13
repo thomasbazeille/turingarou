@@ -18,9 +18,19 @@ function uniform(min: number, max: number, rng: () => number): number {
   return min + rng() * (max - min);
 }
 
+/**
+ * Phone typing, the game's real setting: about 5 characters a second plus a start-up second (it was 32 ms a character,
+ * 30 a second, and players saw the AIs answer far too fast, 2026-12-13).
+ */
+export const TYPING_MS_PER_CHAR = 170;
+export const TYPING_MIN_MS = 1500;
+export const TYPING_MAX_MS = 20000;
 export function typingMs(chars: number, rng: () => number = Math.random): number {
-  return clamp((400 + 32 * chars) * (0.85 + 0.3 * rng()), 600, 7000);
+  return clamp((800 + TYPING_MS_PER_CHAR * chars) * (0.8 + 0.4 * rng()), TYPING_MIN_MS, TYPING_MAX_MS);
 }
+
+/** Longest wait between a bot's trigger and its post, LLM latency included (was 8 s, under the typing time of a line). */
+export const MAX_DISCUSSION_DELAY_MS = 20000;
 
 export function readingMs(newMsgCount: number, newChars: number): number {
   return Math.min(2500, 180 * newMsgCount + 10 * newChars);
@@ -40,14 +50,15 @@ export function discussionDelay(input: DiscussionDelayInput, rng: () => number =
   const typing = typingMs(input.replyChars, rng);
   let target: number;
   if (input.direct) {
-    target = input.triggerAt + Math.min(4000, read + 500 + 0.8 * typing);
+    // Answering someone who named you skips the reflection and hurries the typing, never below it (was capped at 4 s).
+    target = input.triggerAt + read + 500 + 0.8 * typing;
   } else {
     target = input.triggerAt + read + reflectionMs(input.style, rng) + typing;
   }
   if (input.now > target + 5000) {
     return 250 + rng() * 650;
   }
-  return clamp(target - input.now, 250, 8000);
+  return clamp(target - input.now, 250, MAX_DISCUSSION_DELAY_MS);
 }
 
 export function firstMessageDelay(rng: () => number = Math.random): number {
@@ -69,7 +80,9 @@ export function voteDelay(rng: () => number = Math.random): number {
  * to 3 s before its end, so a bot never misses an answer a human would have had time to type.
  */
 export function answerTarget(rng: () => number = Math.random, questionMs = 20000): number {
-  return uniform(5000, Math.min(17000, questionMs - 3000), rng);
+  const top = Math.min(17000, questionMs - 3000);
+  // Reading the question and typing an answer on a phone: never before 8 s (it was 5 s).
+  return uniform(Math.min(8000, top - 2000), top, rng);
 }
 
 /**
@@ -81,8 +94,9 @@ export type Pace = 'under' | 'balanced' | 'over';
 export const PACE_WINDOW_LINES = 20;
 /** Below this many lines nobody is "under": an empty chat would push every bot to open at once. */
 const PACE_MIN_LINES = 5;
-const PACE_LOW = 0.8;
-const PACE_HIGH = 1.15;
+// Below a human's share, not at it: AIs talking as much as the humans read as talking more (2026-12-13 game).
+const PACE_LOW = 0.55;
+const PACE_HIGH = 0.85;
 
 export function paceOf(own: number, total: number, players: number): Pace {
   if (total === 0 || players <= 0) return 'balanced';

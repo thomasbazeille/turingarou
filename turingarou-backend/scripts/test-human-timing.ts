@@ -8,6 +8,7 @@ import {
   globalGapMs,
   groupPaceOf,
   makeSeededRng,
+  MAX_DISCUSSION_DELAY_MS,
   paceOf,
   readingMs,
   reflectionMs,
@@ -44,11 +45,18 @@ test('makeSeededRng: different seeds → different sequence', () => {
 
 // --- typingMs ---
 
-test('typingMs bounds [600, 7000] over 2000 draws', () => {
+test('typingMs bounds [1500, 20000] over 2000 draws', () => {
   const rng = makeSeededRng(10);
   const values = draws(2000, () => typingMs((Math.random() * 300) | 0, rng));
-  assert.ok(Math.min(...values) >= 600, `min ${Math.min(...values)} < 600`);
-  assert.ok(Math.max(...values) <= 7000, `max ${Math.max(...values)} > 7000`);
+  assert.ok(Math.min(...values) >= 1500, `min ${Math.min(...values)} < 1500`);
+  assert.ok(Math.max(...values) <= 20000, `max ${Math.max(...values)} > 20000`);
+});
+
+test('typingMs types like a phone: a 40-character line takes 6 to 10 s', () => {
+  for (const r of [0, 0.5, 1]) {
+    const t = typingMs(40, () => r);
+    assert.ok(t >= 6000 && t <= 10000, `rng ${r}: ${t}`);
+  }
 });
 
 test('typingMs grows with chars: median(10 chars) < median(150 chars)', () => {
@@ -59,8 +67,8 @@ test('typingMs grows with chars: median(10 chars) < median(150 chars)', () => {
   assert.ok(medShort < medLong, `median(10 chars)=${medShort} not < median(150 chars)=${medLong}`);
 });
 
-test('typingMs deterministic at fixed rng (chars=100, rng=0.5 → 3600)', () => {
-  assert.equal(typingMs(100, () => 0.5), 3600);
+test('typingMs deterministic at fixed rng (chars=100, rng=0.5 → 17800)', () => {
+  assert.equal(typingMs(100, () => 0.5), 17800);
 });
 
 // --- readingMs ---
@@ -104,25 +112,25 @@ test('reflectionMs random bounds [600, 2000] over 2000 draws', () => {
 
 // --- discussionDelay ---
 
-test('discussionDelay normal path exact (rng=0.5 → 3960)', () => {
+test('discussionDelay normal path exact (rng=0.5 → 11260)', () => {
   const d = discussionDelay(
     { triggerAt: 1000, now: 1000, newMsgCount: 2, newChars: 100, replyChars: 50, style: 'quick' },
     () => 0.5,
   );
-  assert.equal(d, 3960);
+  assert.equal(d, 11260);
 });
 
-test('discussionDelay direct path exact (rng=0.5 → 3460)', () => {
+test('discussionDelay direct path exact (rng=0.5 → 9300), no longer capped at 4 s', () => {
   const d = discussionDelay(
     { triggerAt: 1000, now: 1000, newMsgCount: 2, newChars: 100, replyChars: 50, style: 'quick', direct: true },
     () => 0.5,
   );
-  assert.equal(d, 3460);
+  assert.equal(d, 9300);
 });
 
 test('discussionDelay catch-up exact (now past target+5000, rng=0.5 → 575)', () => {
   const d = discussionDelay(
-    { triggerAt: 1000, now: 10000, newMsgCount: 2, newChars: 100, replyChars: 50, style: 'quick' },
+    { triggerAt: 1000, now: 20000, newMsgCount: 2, newChars: 100, replyChars: 50, style: 'quick' },
     () => 0.5,
   );
   assert.equal(d, 575);
@@ -161,7 +169,7 @@ test('discussionDelay never below 250 over 2000 varied draws', () => {
   assert.ok(min >= 250, `min delay ${min} < 250`);
 });
 
-test('discussionDelay never above 8000 over 2000 varied draws', () => {
+test('discussionDelay never above MAX_DISCUSSION_DELAY_MS over 2000 varied draws', () => {
   const rng = makeSeededRng(31);
   let max = -Infinity;
   for (let i = 0; i < 2000; i++) {
@@ -179,7 +187,7 @@ test('discussionDelay never above 8000 over 2000 varied draws', () => {
     );
     max = Math.max(max, d);
   }
-  assert.ok(max <= 8000, `max delay ${max} > 8000`);
+  assert.ok(max <= MAX_DISCUSSION_DELAY_MS, `max delay ${max} > ${MAX_DISCUSSION_DELAY_MS}`);
 });
 
 test('discussionDelay catch-up branch in [250, 900) when now > target+5000 (200 draws)', () => {
@@ -188,7 +196,7 @@ test('discussionDelay catch-up branch in [250, 900) when now > target+5000 (200 
     const d = discussionDelay(
       {
         triggerAt: 0,
-        now: 20000,
+        now: 40000,
         newMsgCount: i % 10,
         newChars: (i * 101) % 3000,
         replyChars: (i * 17) % 200,
@@ -201,7 +209,7 @@ test('discussionDelay catch-up branch in [250, 900) when now > target+5000 (200 
 });
 
 test('discussionDelay direct median < normal median for same input (1000 draws each)', () => {
-  const input = { triggerAt: 0, now: 0, newMsgCount: 5, newChars: 800, replyChars: 150, style: 'thoughtful' as ResponseStyle };
+  const input = { triggerAt: 0, now: 0, newMsgCount: 5, newChars: 800, replyChars: 40, style: 'thoughtful' as ResponseStyle };
   const normal: number[] = [];
   const direct: number[] = [];
   for (let i = 0; i < 1000; i++) {
@@ -253,10 +261,10 @@ test('voteDelay share above 9000 in [0.20, 0.30]', () => {
 
 // --- answerTarget ---
 
-test('answerTarget bounds [5000, 17000] over 2000 draws', () => {
+test('answerTarget bounds [8000, 17000] over 2000 draws', () => {
   const rng = makeSeededRng(60);
   const values = draws(2000, () => answerTarget(rng));
-  assert.ok(Math.min(...values) >= 5000, `min ${Math.min(...values)} < 5000`);
+  assert.ok(Math.min(...values) >= 8000, `min ${Math.min(...values)} < 8000`);
   assert.ok(Math.max(...values) < 17000, `max ${Math.max(...values)} >= 17000`);
 });
 
@@ -311,9 +319,14 @@ test('paceOf: an empty or near-empty chat pushes nobody to talk, one line of fou
   assert.equal(paceOf(1, 4, 8), 'over');
 });
 
-test('paceOf: the fair share grows when players are eliminated (3 lines of 20: over at 8 players, balanced at 6)', () => {
-  assert.equal(paceOf(3, 20, 8), 'over');
-  assert.equal(paceOf(3, 20, 6), 'balanced');
+test('paceOf: the fair share grows when players are eliminated (2 lines of 20: over at 10 players, balanced at 6)', () => {
+  assert.equal(paceOf(2, 20, 10), 'over');
+  assert.equal(paceOf(2, 20, 6), 'balanced');
+});
+
+test('paceOf: a bot at exactly a human share is already over (bots aim below the humans)', () => {
+  assert.equal(paceOf(5, 20, 4), 'over');
+  assert.equal(paceOf(3, 20, 4), 'balanced');
 });
 
 test('skipProbability and cooldownMs: under < balanced < over for every style', () => {
@@ -328,10 +341,10 @@ test('skipProbability and cooldownMs: under < balanced < over for every style', 
   }
 });
 
-test('groupPaceOf: 3 bots of 8 players own 3/8 of the lines when balanced', () => {
-  assert.equal(groupPaceOf(7, 20, 8, 3), 'balanced');
+test('groupPaceOf: 3 bots of 8 players stay under 3/8 of the lines (balanced at 5 or 6 of 20)', () => {
+  assert.equal(groupPaceOf(6, 20, 8, 3), 'balanced');
   assert.equal(groupPaceOf(4, 20, 8, 3), 'under');
-  assert.equal(groupPaceOf(10, 20, 8, 3), 'over');
+  assert.equal(groupPaceOf(7, 20, 8, 3), 'over');
 });
 
 test('botFloorWaitMs: 2 bot lines in 10 s hold a third, unless the bots as a group are under their share', () => {
