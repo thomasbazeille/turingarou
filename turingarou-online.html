@@ -405,6 +405,14 @@
     .sc-msg.sc-self .sc-line { text-align: right; }
     .sc-name { font-weight: 700; font-size: 11px; margin-right: 6px; }
     .sc-line.sc-answer { font-style: italic; color: #cbd5e1; }
+    .sc-answers { margin: 8px 6px 4px; padding: 4px 0 8px; border: 1px solid rgba(148,163,184,0.28); border-radius: 10px; background: rgba(30,41,59,0.55); }
+    .sc-section-label { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: #64748b; padding: 4px 12px 2px; }
+    .sc-chat-label { margin-top: 4px; }
+    .sc-msg { margin-top: 5px; }
+    .sc-msg.sc-cont { margin-top: 0; }
+    .sc-msg.sc-cont .sc-name { display: none; }
+    .sc-msg.sc-cont .sc-dot { visibility: hidden; }
+    .sc-mention { font-weight: 700; }
 
     /* Live typing: blinking cursor while a line is being written out */
     .typing-cursor::after { content: '▌'; margin-left: 1px; animation: typing-blink 0.9s steps(2, start) infinite; }
@@ -2759,6 +2767,33 @@ const nb=force||(c.scrollHeight-c.scrollTop-c.clientHeight<90);
 if(nb)c.scrollTop=c.scrollHeight;
 }
 
+// A player's name in a chat line takes the player's color (Delphine, 2026-12-13).
+function colorNames(node){
+const text=node&&node.data;
+if(!text||!node.parentNode)return;
+const ps=G.p.filter(p=>p.username&&p.username.length>=2).sort((a,b)=>b.username.length-a.username.length);
+if(!ps.length)return;
+const esc=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+let re;
+try{re=new RegExp('(^|[^\\p{L}\\p{N}_])('+ps.map(p=>esc(p.username)).join('|')+')(?=$|[^\\p{L}\\p{N}_])','giu');}catch(e){return;}
+let m,last=0,frag=null;
+while((m=re.exec(text))){
+const start=m.index+m[1].length,word=m[2];
+const p=ps.find(pp=>pp.username.toLowerCase()===word.toLowerCase());
+if(!p)continue;
+frag=frag||document.createDocumentFragment();
+frag.appendChild(document.createTextNode(text.slice(last,start)));
+const sp=document.createElement('span');
+sp.className='sc-mention';
+sp.style.color=p.color;
+sp.textContent=word;
+frag.appendChild(sp);
+last=start+word.length;
+}
+if(!frag)return;
+frag.appendChild(document.createTextNode(text.slice(last)));
+node.parentNode.replaceChild(frag,node);
+}
 function renderSingleChat(){
 // Uses a SEPARATE div (#single-chat-list) so messages-columns and its
 // col-{id} children are NEVER modified — all normal game mechanics stay intact.
@@ -2801,6 +2836,7 @@ const tn=document.createTextNode(text);
 line.appendChild(tn);
 body.appendChild(line);
 if(msg)applyLiveTyping(msg,tn,line);
+if(msg&&!typingFx.anims.has(msg.id))colorNames(tn);
 if(msgId&&p.id!==G.l){if(!G.simpleMode)body.appendChild(makeStarBtn(msgId));body.appendChild(makeFlagBtn(msgId));if(canReply()){row.classList.add('can-reply');body.appendChild(makeReplyBtn(msgId));bindLongPress(row,msgId);}}
 if(msgId&&msgId===G.replyTo)row.classList.add('reply-target');
 row.appendChild(dot);
@@ -2813,28 +2849,51 @@ const rdData=roundData(rd);
 const answersForRd=rdData.answers;
 const qText=rdData.q;
 
+// The question and its answers in a card of their own, apart from the chat (Delphine, 2026-12-13: the answers no
+// longer stood out from the chat in the simple view).
 if(qText||Object.keys(answersForRd).length>0){
+const card=document.createElement('div');
+card.className='sc-answers';
+const lab=document.createElement('div');
+lab.className='sc-section-label';
+lab.textContent=G.lang==='fr'?'Question et réponses':'Question and answers';
+card.appendChild(lab);
 if(qText){
 const qd=document.createElement('div');
 qd.className='system-message';
 qd.innerHTML='<div class="system-message-text">"'+qText+'"</div>';
-scl.appendChild(qd);
+card.appendChild(qd);
 }
 const apSet2=new Set(ap.map(p=>p.id));
 const orderedForAnswers=G.colOrder?G.colOrder.map(id=>G.p.find(p=>p.id===id)).filter(p=>p&&apSet2.has(p.id)):playersWithLocalCenter(ap);
 orderedForAnswers.forEach(p=>{
-if(answersForRd[p.id])scl.appendChild(scRow(p,answersForRd[p.id],true));
+if(answersForRd[p.id])card.appendChild(scRow(p,answersForRd[p.id],true));
 });
+scl.appendChild(card);
 }
 
 const rm=mbr[rd]||[];
+if(rm.some(m=>m.playerId!=='system')){
+const cl=document.createElement('div');
+cl.className='sc-section-label sc-chat-label';
+cl.textContent=G.lang==='fr'?'Discussion':'Chat';
+scl.appendChild(cl);
+}
+// Lines in a row from one player within a minute read as one block: name and dot on the first only.
+let prevPid=null,prevTs=0;
 rm.forEach(m=>{
 if(m.playerId==='system'){
 scl.appendChild(buildSystemAnnounce(m));
+prevPid=null;
 return;
 }
 const p=G.p.find(pp=>pp.id===m.playerId);
-if(p)scl.appendChild(scRow(p,m.text,false,m.id,m));
+if(!p)return;
+const row=scRow(p,m.text,false,m.id,m);
+const ts=Number(m.timestamp||m.ts||0);
+if(prevPid===m.playerId&&!(ts&&prevTs&&ts-prevTs>60000))row.classList.add('sc-cont');
+prevPid=m.playerId;prevTs=ts;
+scl.appendChild(row);
 });
 
 if(rd<G.r){
