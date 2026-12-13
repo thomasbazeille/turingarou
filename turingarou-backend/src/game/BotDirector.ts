@@ -3,7 +3,7 @@ import { GameFormat, GameMessage, GameRoomState } from '../types/game.types.js';
 import { AISpeechEvent, AnswerClaims, speechGate } from './aiSpeech.js';
 import { Bot } from './Bot.js';
 import { BotView, RoundRecord } from './botContext.js';
-import { ANSWER_REGISTERS, DecisionCue, DirectAddress } from './botPrompts.js';
+import { ANSWER_REGISTERS, DecisionCue, DirectAddress, ROUND_INTENTS, RoundIntent } from './botPrompts.js';
 import { Clock, TimerHandle, Timers } from './clock.js';
 import { addressedTo } from './directAddress.js';
 import { checkMessage, clashWithBots, isSameAnswer } from './formGate.js';
@@ -516,7 +516,7 @@ export class BotDirector {
   private async runDecision(slot: Slot, job: Job, epoch: number, cue: DecisionCue): Promise<void> {
     const alive = () => this.isLive(epoch, 'discussion') && slot.job === job && job.stage === 'thinking';
     try {
-      const outcome = await slot.bot.decide(this.view(), cue, alive);
+      const outcome = await slot.bot.decide(this.view(), { ...cue, intent: this.intentFor(slot) }, alive);
       if (!alive()) {
         if (outcome.kind === 'message') this.logEvent(slot.bot.name, 'result_dropped', !this.isLive(epoch, 'discussion') ? 'phase' : slot.job !== job ? 'superseded' : 'budget');
         if (slot.job === job && job.stage === 'thinking') this.release(slot, job);
@@ -659,6 +659,14 @@ export class BotDirector {
   private openingHoldMs(_now: number): number {
     if (!liveSettings().botsNeverFirst) return 0;
     return this.discussionMessages().some((m) => !this.isBot(m.playerId)) ? 0 : 600;
+  }
+
+  /** The slot's secret plan for this round: a different one for each bot, drawn from the room and the round. */
+  private intentFor(slot: Slot): RoundIntent {
+    const s = this.room.state();
+    const order = [...this.slots.values()].indexOf(slot);
+    const start = hashOf(`${s.roomId}:intent`) + s.currentRound * 7;
+    return ROUND_INTENTS[(start + Math.max(0, order) * (1 + (hashOf(`${s.roomId}:${s.currentRound}:step`) % (ROUND_INTENTS.length - 1)))) % ROUND_INTENTS.length];
   }
 
   private release(slot: Slot, job: Job): void {

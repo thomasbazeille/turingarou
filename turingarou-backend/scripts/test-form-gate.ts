@@ -231,6 +231,15 @@ test('echo: a line copying 5+ words of an answer is rejected', () =>
   rejects("le caribou qui mange du skyr sous une tente hugo t'as fumé quoi avant de dormir", 'verbatim_echo', { quoteSources: [CARIBOU] }));
 test('echo: pointing at it in a few words passes', () => ok("le caribou au skyr mdr hugo t'as fumé quoi", { quoteSources: [CARIBOU] }));
 test('echo: a short common run (« comme une pierre ») passes', () => ok('"comme une pierre" pauline oulala', { quoteSources: ["Aucune idee, j'ai dormi comme une pierre"] }));
+// 2026-12-13: answers said back to their author were only ever written by the AIs.
+test('answer echo: a whole answer of 3+ words said back is rejected', () =>
+  rejects('juju manger des pates mdr', 'answer_echo', { answerSources: ['Manger des pâtes'] }));
+test('answer echo: « c\'est ça ta … ? » is rejected', () => rejects("c'est ça ta honte juju ?", 'answer_echo', { answerSources: [] }));
+test('answer echo: « X a répondu <answer> » is rejected, even short', () =>
+  rejects('taylor a répondu pipi urine', 'answer_echo', { answerSources: ['Pipi urine'] }));
+test('answer echo: « a répondu » about timing passes', () => ok('Jordan a répondu trop prem deg', { answerSources: ['bleu ?'] }));
+test('answer echo: a short answer quoted whole passes', () =>
+  ok('Sam c est quoi cette réponse lol bombe atomique', { answerSources: ['bombe atomique'] }));
 test('echo: sharedRun counts the copied words', () => assert.ok(sharedRun('Le caribou qui mange du skyr sous une tente', CARIBOU) >= 5));
 test('clash: the second bot line copying the first is caught at posting time', () =>
   assert.notEqual(clashWithBots("le caribou qui mange du skyr sous une tente hugo t'as fumé quoi", ['Le caribou qui mange du skyr sous une tente']), null));

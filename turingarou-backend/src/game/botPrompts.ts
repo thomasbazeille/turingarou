@@ -30,9 +30,29 @@ export interface DirectAddress {
 }
 
 /** Why a bot is asked to speak: a regular tick, a silence it should break, or a message aimed at it. */
+/**
+ * What a bot secretly means to do in a round's discussion, drawn so the two AIs never share one (Thomas, 2026-12-13:
+ * « les IAs voient secrètement ce qu'elles vont faire … et qu'on randomise », « tous les reacts des IAs sont
+ * téléphonés »): both used to pile on the weirdest answer the same way.
+ */
+export type RoundIntent = 'suspect' | 'defend' | 'offtopic' | 'follow' | 'ask' | 'quiet';
+export const ROUND_INTENTS: readonly RoundIntent[] = ['suspect', 'defend', 'offtopic', 'follow', 'ask', 'quiet'];
+const INTENT_HINT: Record<RoundIntent, string> = {
+  suspect: 'This round you suspect one player for something they DID (answered very fast, typed too clean, went quiet, dodged a question), never for what their answer says. Say it bluntly, in a few words.',
+  defend: 'This round you take a side: stand up for a player being accused, or push back on what someone claims.',
+  offtopic: 'This round you are half elsewhere: a short remark about the game, the timer, the people or your evening, not about the answers.',
+  follow: "This round you mostly follow the humans: a short agreement or reaction to what a player just SAID (« grave », « ouais jsuis d'accord avec X »), no new idea.",
+  ask: 'This round you put one simple, direct question to one player about the game (« tu votes qui ? », « pk tu dis ça ? »).',
+  quiet: 'This round you have little to say: only talk if someone addresses you, otherwise stay silent (shouldRespond: false).',
+};
+/** Moves every AI made the same way, seen as AI moves at once (2026-12-13 games). */
+const PREDICTABLE = `Moves that unmask an AI at once, never make them: retelling or quoting someone's answer (« taylor a répondu … », « le caribou qui mange du skyr »), laughing at the weirdest answer once someone already did, « t'es sérieux », « t'as fumé quoi », « c'est ça ta … ? », « c'est quoi cette réponse ».`;
+
 export interface DecisionCue {
   direct?: DirectAddress;
   quiet?: boolean;
+  /** The bot's secret plan for this round's discussion. */
+  intent?: RoundIntent;
   /** Its share of the talk on a regular tick (never on a direct address or a silence to break). */
   pace?: Pace;
 }
@@ -127,6 +147,7 @@ ${id.conversationRole ? `\n${ROLE_BLOCK[id.conversationRole]}\n` : ''}${personaB
 export function decisionPrompt(id: PromptIdentity, cue: DecisionCue, ownLast: string[], sinceLastSec: number | null, pending: string[] = []): string {
   // Lines about to be posted (another player is typing them): saying the same, or reacting to the same message in the
   // same words, gives both away (2026-12-13).
+  const plan = cue.intent ? `\n${INTENT_HINT[cue.intent]}\n${PREDICTABLE}` : `\n${PREDICTABLE}`;
   const pendingLine = pending.length
     ? `\nAbout to be posted by someone else (not in the chat yet): ${pending.map((t) => `"${t.slice(0, 120)}"`).join(' | ')}. Don't say the same thing or react to the same message: pick something else, or stay silent.`
     : '';
@@ -154,7 +175,7 @@ A real player answers that, quickly and with a real reaction: amused, annoyed, c
 
 ${lastLine}
 
-Say something a real player would: react to one of the answers, ask someone a question, or make a light joke. One short line. Set shouldRespond to true.`;
+Say something a real player would: ask someone a question, say who you suspect and for what they did, or a short remark.${plan} One short line. Set shouldRespond to true.`;
   }
   const since = (sinceLastSec == null ? '' : `\nTime since your last message: ${sinceLastSec}s`) + PACE_HINT[cue.pace ?? 'balanced'];
   if (id.role === 'inspector') {
@@ -168,7 +189,7 @@ Only respond if something in the conversation genuinely calls for it: a reaction
 
 ${lastLine}${since}
 
-Ask yourself: is there something genuinely worth reacting to? A funny thing, a weird answer, something that bugs you, something you want to push back on? If yes, respond. If nothing stands out, stay silent (shouldRespond: false).
+Ask yourself: did a player SAY something worth reacting to: a claim, an accusation, a question, something that bugs you, something you want to push back on? If yes, respond. If nothing stands out, stay silent (shouldRespond: false).${plan}
 
 Don't respond just to seem active. Don't respond with pure strategy, like naming a suspect out of nowhere. Respond because something in the conversation pulled a reaction from you.`;
 }

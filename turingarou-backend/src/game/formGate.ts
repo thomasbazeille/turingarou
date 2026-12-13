@@ -761,12 +761,19 @@ const ECHO_RUN = 5;
  */
 const ANSWER_ECHO_MIN_TOKENS = 3;
 const RESTATED_QUESTION = /\b(?:ce est(?: est)?|cest) ca (?:ta|ton|tes|votre|vos)\b|\bis that your\b|\bthat ?s your (?:answer|idea|shame|dream)\b/;
+// « taylor a répondu pipi urine »: an answer told back with « a répondu » is an AI move whatever its length
+// (2026-12-13); « Jordan a répondu trop prem » (about timing, not the answer) stays allowed.
+const NARRATED = /\b(?:a|as|avez|ont|il a|elle a) repondu\b|\banswered\b|\bsaid\b/;
 export function answerEcho(text: string, answers: readonly string[]): string | null {
-  if (RESTATED_QUESTION.test(foldForCompare(text))) return 'restated_question';
+  const folded = foldForCompare(text);
+  if (RESTATED_QUESTION.test(folded)) return 'restated_question';
   const t = ` ${compareTokens(text).join(' ')} `;
+  const narrated = NARRATED.test(folded);
   for (const a of answers) {
     const ta = compareTokens(a);
-    if (ta.length >= ANSWER_ECHO_MIN_TOKENS && t.includes(` ${ta.join(' ')} `)) return `restates the answer "${a}"`;
+    if (ta.length === 0 || !t.includes(` ${ta.join(' ')} `)) continue;
+    if (ta.length >= ANSWER_ECHO_MIN_TOKENS) return `restates the answer "${a}"`;
+    if (narrated) return `tells the answer "${a}" back`;
   }
   return null;
 }
