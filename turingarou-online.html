@@ -413,6 +413,10 @@
     .sc-msg.sc-cont .sc-name { display: none; }
     .sc-msg.sc-cont .sc-dot { visibility: hidden; }
     .sc-mention { font-weight: 700; }
+    .me-tag { font-size: 9px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #0f172a; background: #fbbf24; border-radius: 6px; padding: 0 5px; margin: 1px auto 2px; width: fit-content; }
+    .player-avatar-col.is-me .player-username { color: #fff; font-weight: 800; }
+    .you-play { font-size: 13px; color: #94a3b8; margin-bottom: 8px; }
+    .you-play b { font-size: 15px; }
     .vote-immune-note { font-size: 11px; color: #fbbf24; margin: 6px 4px 0; line-height: 1.35; }
 
     /* Live typing: blinking cursor while a line is being written out */
@@ -608,6 +612,7 @@
     <button type="button" class="end-round-home-btn quit-btn" id="quit-btn-question" onclick="quitTap(this)">Quitter</button>
     <div class="question-card">
       <div class="question-timer" id="question-timer" style="font-size:32px;margin-bottom:12px;color:#22d3ee;">20s</div>
+      <div class="you-play" id="you-play"></div>
       <div class="question-label">QUESTION</div>
       <div class="question-text">"What color are your socks right now?"</div>
       <input type="text" id="answer-input" class="answer-input" placeholder="Type your answer..." maxlength="200" onkeydown="if(event.key==='Enter'){event.preventDefault();submitAnswer();}">
@@ -2247,6 +2252,9 @@ Voice.bindPtt();
 function renderQuestionScreen(){
 const g=document.getElementById('players-status-grid');
 g.innerHTML='';
+const yp=document.getElementById('you-play');
+const meP=G.p.find(p=>p.isLocal);
+if(yp)yp.innerHTML=meP?(G.lang==='fr'?'Tu joues : ':'You play: ')+'<b style="color:'+escHtml(meP.color)+'">'+escHtml(meP.username)+'</b>':'';
 const note=document.getElementById('answers-hidden-note');
 if(note)note.textContent=G.lang==='fr'?'Les réponses s’affichent à la fin de la question.':'Answers show when the question ends.';
 playersWithLocalLast(G.p.filter(p=>!G.e.includes(p.id))).forEach(p=>{
@@ -2389,7 +2397,10 @@ const c=document.createElement('div');
 c.className='player-avatar-col';
 // Simplified version: no heart on the avatars, the vote badge and the tooltip stay
 const heartHtml=G.simpleMode?'':'<div class="heart-icon'+(G.h[p.id]?' filled':'')+'" onclick="toggleHeart(\''+p.id+'\')"'+(p.isLocal?' style="cursor:default;opacity:0.2;"':'')+'>'+(G.h[p.id]?'❤️':'🤍')+'</div>';
-c.innerHTML='<div class="player-username">'+escHtml(p.username)+'</div>'+ah+heartHtml+'<div class="avatar-tooltip">'+vt+'</div>';
+// Own seat marked: with names drawn at random, some players did not find their own (2026-12-13).
+const meTag=p.isLocal?'<div class="me-tag">'+(G.lang==='fr'?'toi':'you')+'</div>':'';
+c.innerHTML='<div class="player-username">'+escHtml(p.username)+'</div>'+meTag+ah+heartHtml+'<div class="avatar-tooltip">'+vt+'</div>';
+if(p.isLocal)c.classList.add('is-me');
 h.appendChild(c);
 });
 renderMessages();

@@ -172,8 +172,8 @@ Don't respond just to seem active. Don't respond with pure strategy, like naming
  * How a bot answers this round's question, drawn per round without repeats among the room's bots: the same model
  * given the same instruction made the same joke three times (2026-12-13, « trois qui parlent de la grand-mère »).
  */
-export type AnswerRegister = 'plain' | 'minimal' | 'unsure' | 'anecdote' | 'offbeat' | 'grumpy';
-export const ANSWER_REGISTERS: AnswerRegister[] = ['plain', 'minimal', 'unsure', 'anecdote', 'offbeat', 'grumpy'];
+export type AnswerRegister = 'plain' | 'minimal' | 'unsure' | 'anecdote' | 'offbeat' | 'grumpy' | 'absurd';
+export const ANSWER_REGISTERS: AnswerRegister[] = ['plain', 'minimal', 'unsure', 'anecdote', 'offbeat', 'grumpy', 'absurd'];
 const REGISTER_HINT: Record<AnswerRegister, string> = {
   plain: 'Answer plainly and literally: a concrete, ordinary answer, no joke at all.',
   minimal: 'Answer in one to three words, nothing more.',
@@ -181,7 +181,11 @@ const REGISTER_HINT: Record<AnswerRegister, string> = {
   anecdote: 'Answer with one small personal detail only you would mention (a place, a person, a moment), one short sentence.',
   offbeat: 'Take the question a bit sideways: a light, unexpected angle. Not the obvious joke anyone else would make.',
   grumpy: 'A blunt, slightly grumpy or lazy answer, as if the question bores you a little.',
+  // Players answer nonsense on purpose to stand out from the bots (2026-12-13: « les IA sont trop propres »).
+  absurd: 'Answer something absurd on purpose, as players do to stand out: a nonsense answer, a made-up word, or a deliberately wrong answer. Short.',
 };
+/** Bots wrote too cleanly (2026-12-13): perfect grammar and punctuation read as a bot next to phone-typed answers. */
+const PHONE_TYPING = 'Type it like a quick phone message: no final period, casual spelling is fine (a missing accent, pk, jsp, mdr).';
 
 export interface AnswerPromptOptions {
   register?: AnswerRegister;
@@ -193,7 +197,7 @@ export function answerPrompt(id: PromptIdentity, question: string, previous: Own
   const taken = opts.taken?.length
     ? `\nOther players already answered: ${opts.taken.map((t) => `"${t.slice(0, 80)}"`).join(', ')}. Yours must be about something else: a different idea, not a variant or the same joke.\n`
     : '';
-  const register = opts.register ? `\n${REGISTER_HINT[opts.register]}\n` : '';
+  const register = opts.register ? `\n${REGISTER_HINT[opts.register]} ${PHONE_TYPING}\n` : '';
   const prev =
     previous.length > 0
       ? `\nYour answers in previous rounds (don't reuse the same words or the same kind of joke): ${previous.map((a) => `"${a.answer}"`).join(', ')}\n`
