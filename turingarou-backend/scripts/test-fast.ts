@@ -153,12 +153,15 @@ await test('a bot answers 3 s before a fast question ends at the latest, and as 
 });
 
 await test('in a fast room every bot answer lands before the 30 s cap (ten seeded rooms)', async () => {
-  // A model that always answers: only the timing can make a bot miss the question.
+  // A model that always answers, each time something else (twin answers are dropped): only the timing can make a bot
+  // miss the question.
+  const dishes = ['des frites', 'un kebab', 'des pâtes', 'une raclette', 'du riz', 'une soupe'];
+  let served = 0;
   const talker: ChatProvider = {
     name: 'Fake/talker',
     model: 'talker',
     supportsJson: true,
-    chat: async () => ({ text: 'des frites', finishReason: 'stop', latencyMs: 1, provider: 'Fake/talker', model: 'talker' }),
+    chat: async () => ({ text: dishes[served++ % dishes.length], finishReason: 'stop', latencyMs: 1, provider: 'Fake/talker', model: 'talker' }),
   };
   // Ten seeded rooms of 3 bots: unbounded (5-17 s), some of these 30 draws land past 15 s.
   for (let seed = 1; seed <= 10; seed++) {
@@ -182,6 +185,35 @@ await test('parseTableChoice: only a boolean true is fast, any other value is th
   }
   assert.deepEqual(parseTableChoice({ humans: 2, ais: 3 }), { humans: 2, ais: 3 });
   assert.equal(parseTableChoice({ humans: '2', ais: 3, fast: true }), null, 'a malformed table became fast');
+});
+
+await test('a bot answer that a human repeated meanwhile is redrafted, never posted as a twin (seeded rooms)', async () => {
+  // 2026-12-13: two « maillot de bain rouge » at once. The bots draft at once and hold their answer for their rank.
+  for (let seed = 1; seed <= 6; seed++) {
+    let calls = 0;
+    const model: ChatProvider = {
+      name: 'Fake/twin',
+      model: 'twin',
+      supportsJson: true,
+      chat: async () => {
+        calls++;
+        const text = calls === 1 ? 'maillot de bain rouge' : ['une chapka', 'un pull moche', 'rien du tout', 'un bonnet'][calls % 4];
+        return { text, finishReason: 'stop', latencyMs: 1, provider: 'Fake/twin', model: 'twin' };
+      },
+    };
+    const clock = new ManualClock({ flush: true });
+    const { io } = payloadEmits();
+    const r = await testRoomWithHumans(`TW-${seed}`, io, { clock, rng: makeSeededRng(seed), humans: 2, table: FAST_TABLE, providers: [model] });
+    const humans = r.room.getState().players.filter((p) => p.type === 'human');
+    await clock.advance(1000);
+    r.room.addAnswer(humans[0].id, 'Un maillot de bain rouge');
+    await clock.advance(5000);
+    r.room.addAnswer(humans[1].id, 'des chaussettes');
+    await clock.advance(FAST_QUESTION_PHASE_MS);
+    const answers = r.room.getState().answersByRound?.[1] ?? r.room.getState().answers;
+    const twins = answers.filter((a) => a.playerId !== humans[0].id && /maillot de bain rouge/i.test(a.answer));
+    assert.deepEqual(twins.map((a) => a.answer), [], `seed ${seed}: a bot posted the human's answer`);
+  }
 });
 
 finish();

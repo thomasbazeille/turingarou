@@ -6,7 +6,7 @@ import { BotView, RoundRecord } from './botContext.js';
 import { ANSWER_REGISTERS, DecisionCue, DirectAddress } from './botPrompts.js';
 import { Clock, TimerHandle, Timers } from './clock.js';
 import { addressedTo } from './directAddress.js';
-import { checkMessage } from './formGate.js';
+import { checkMessage, isSameAnswer } from './formGate.js';
 import { detectHijack } from './hijackGuard.js';
 import {
   botFloorWaitMs,
@@ -44,6 +44,8 @@ const ANSWER_DEADLINE_MARGIN_MS = 3000;
 /** Earliest a bot answer may land after its rank's humans answered: reading the question takes a phone user that long. */
 const ANSWER_FLOOR_MS = 6000;
 const ANSWER_EARLY_SPREAD_MS = 4000;
+/** Time left before the deadline for a repeated answer to be redrafted rather than dropped. */
+const ANSWER_REDO_MIN_MS = 5000;
 
 function registersFor(roomId: string, round: number, count: number): (typeof ANSWER_REGISTERS)[number][] {
   const start = hashOf(roomId) + round * 5;
@@ -235,10 +237,11 @@ export class BotDirector {
           .answer(this.view(), alive, claims, register)
           .then((text) => {
             if (!text || !alive()) return;
-            this.landAfterHumans(slot.bot.id, text, alive, {
+            this.landAfterHumans(slot.bot.id, slot.bot.name, text, alive, {
               key: `${st.roomId}:${st.currentRound}:${i}`,
               floor: startedAt + ANSWER_FLOOR_MS,
               deadline: startedAt + format.questionSec * 1000 - ANSWER_DEADLINE_MARGIN_MS,
+              redo: () => slot.bot.answer(this.view(), alive, claims, register),
             });
           })
           .catch((err) => this.logEvent(slot.bot.name, 'answer_error', String(err).slice(0, 160)));
@@ -255,7 +258,13 @@ export class BotDirector {
    * AI gave the first answer nearly every round (Thomas, 2026-12-13: « faire toujours la première réponse c'est
    * bizarre »); now a bot is first about as often as a human.
    */
-  private landAfterHumans(botId: string, text: string, alive: () => boolean, o: { key: string; floor: number; deadline: number }): void {
+  private landAfterHumans(
+    botId: string,
+    botName: string,
+    text: string,
+    alive: () => boolean,
+    o: { key: string; floor: number; deadline: number; redo?: () => Promise<string | null> }
+  ): void {
     const humans = () => {
       const s = this.room.state();
       const ids = new Set(s.players.filter((p) => p.type === 'human' && !p.isEliminated).map((p) => p.id));
@@ -272,13 +281,43 @@ export class BotDirector {
       if (ready || now >= o.deadline) {
         const gap = rank === 0 ? 0 : 800 + unitOf(`${o.key}:gap:${h.answered}`) * 2700;
         const at = Math.min(o.deadline, Math.max(o.floor, now + gap));
-        if (at <= now) this.room.submitAnswer(botId, text);
-        else this.timers.after(at - now, () => { if (alive()) this.room.submitAnswer(botId, text); });
+        if (at <= now) this.submitUnlessRepeat(botId, botName, text, alive, o);
+        else this.timers.after(at - now, () => this.submitUnlessRepeat(botId, botName, text, alive, o));
         return;
       }
       this.timers.after(Math.min(400, o.deadline - now), check);
     };
     check();
+  }
+
+  /**
+   * Checked again when it lands: a bot holds its answer while it waits for its rank, and an answer given meanwhile may
+   * say the same (2026-12-13: two « maillot de bain rouge » at once, unmasked at once). A repeat is redrafted if time
+   * is left, otherwise dropped: a missing answer happens to humans too, a twin answer only to bots.
+   */
+  private submitUnlessRepeat(
+    botId: string,
+    botName: string,
+    text: string,
+    alive: () => boolean,
+    o: { deadline: number; redo?: () => Promise<string | null> }
+  ): void {
+    if (!alive()) return;
+    const repeats = this.room.state().answers.some((a) => a.playerId !== botId && isSameAnswer(text, a.answer));
+    if (!repeats) {
+      this.room.submitAnswer(botId, text);
+      return;
+    }
+    if (!o.redo || o.deadline - this.now() < ANSWER_REDO_MIN_MS) {
+      this.logEvent(botName, 'answer_drop', 'repeat_at_landing', text.slice(0, 160));
+      return;
+    }
+    this.logEvent(botName, 'gate_regen', 'repeat_at_landing', text.slice(0, 160));
+    o.redo()
+      .then((next) => {
+        if (next) this.submitUnlessRepeat(botId, botName, next, alive, { deadline: o.deadline });
+      })
+      .catch((err) => this.logEvent(botName, 'answer_error', String(err).slice(0, 160)));
   }
 
   startDiscussion(): void {

@@ -29,7 +29,7 @@ export interface SpeechContext {
 
 export interface AISpeechEvent {
   player: string;
-  kind: 'gate_regen' | 'gate_drop' | 'parse_fail' | 'llm_fail' | 'answer_drop' | 'same_answer_kept';
+  kind: 'gate_regen' | 'gate_drop' | 'parse_fail' | 'llm_fail' | 'answer_drop';
   reason?: string;
   detail?: string;
   at: number;
@@ -178,11 +178,15 @@ export async function answerWithGate(
     const v = checkMessage(firstSentence, gateCtx);
     if (v.ok) {
       const taken = p.claims?.taken() ?? [];
-      // Best effort: a second draft that still repeats is posted all the same, a missing answer being a tell too.
-      if (attempt > 0 || !taken.some((t) => isSameAnswer(v.text, t))) {
-        if (attempt > 0 && taken.some((t) => isSameAnswer(v.text, t))) p.eventSink?.({ player: p.player, kind: 'same_answer_kept', detail: v.text.slice(0, 160), at: Date.now() });
+      if (!taken.some((t) => isSameAnswer(v.text, t))) {
         p.claims?.claim(v.text);
         return v.text;
+      }
+      // A second draft that still repeats is dropped: twin answers unmasked two AIs at once (2026-12-13), while a
+      // missing answer happens to humans too.
+      if (attempt > 0) {
+        p.eventSink?.({ player: p.player, kind: 'answer_drop', reason: 'same_answer', detail: v.text.slice(0, 160), at: Date.now() });
+        return null;
       }
       p.eventSink?.({ player: p.player, kind: 'gate_regen', reason: 'same_answer', detail: v.text.slice(0, 160), at: Date.now() });
       const list = taken.map((t) => `"${t.slice(0, 80)}"`).join(', ');
