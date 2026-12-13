@@ -611,7 +611,7 @@
       <div class="question-label">QUESTION</div>
       <div class="question-text">"What color are your socks right now?"</div>
       <input type="text" id="answer-input" class="answer-input" placeholder="Type your answer..." maxlength="200" onkeydown="if(event.key==='Enter'){event.preventDefault();submitAnswer();}">
-      <button class="submit-btn" id="submit-answer-btn" onclick="submitAnswer()">SUBMIT</button>
+      <button class="submit-btn" id="submit-answer-btn" onclick="answerBtnClick()">SUBMIT</button>
       <div id="answers-hidden-note" style="color:#64748b;font-size:11px;margin-top:10px;"></div>
     </div>
     <div class="players-status-grid" id="players-status-grid"></div>
@@ -1612,6 +1612,7 @@ function updateGameFromServer(state) {
       var subBtn = document.getElementById('submit-answer-btn');
       if (prevPhase !== 'question') {
         // Réinitialiser le formulaire seulement à l'entrée en phase question (nouveau round)
+        G.editingAnswer = false;
         if (inp) { inp.disabled = false; inp.value = ''; inp.placeholder = G.lang === 'fr' ? 'Ta réponse...' : 'Type your answer...'; }
         if (subBtn) { subBtn.disabled = false; subBtn.textContent = G.lang === 'fr' ? 'ENVOYER' : 'SUBMIT'; }
         if (localIsEliminated()) lockAnswerFormEliminated();
@@ -2286,8 +2287,9 @@ function submitAnswer(){
   socket.emit('answerQuestion', { answer: ans });
   
   inp.disabled = true;
+  G.editingAnswer = false;
   const btn = document.getElementById('submit-answer-btn');
-  if (btn) { btn.textContent = G.lang === 'fr' ? '✓ ENVOYÉ' : '✓ SUBMITTED'; btn.disabled = true; }
+  if (btn) { btn.textContent = sentLabel(); btn.disabled = false; }
   if (typeof playerId !== 'undefined' && G.a) {
     G.a[playerId] = ans;
     var me = G.p && G.p.find(function(p){ return p.id === playerId; });
@@ -2296,19 +2298,38 @@ function submitAnswer(){
   }
 }
 
+// A sent answer can be corrected while the question is open: the server keeps the last one (2026-12-13: « on ne peut
+// pas corriger une réponse envoyée »).
+function sentLabel(){ return G.lang === 'fr' ? '✓ ENVOYÉ · MODIFIER' : '✓ SENT · EDIT'; }
+function answerBtnClick(){
+  var inp = document.getElementById('answer-input');
+  var btn = document.getElementById('submit-answer-btn');
+  if (!inp || localIsEliminated()) return;
+  if (inp.disabled && myAnswerThisRound()) {
+    G.editingAnswer = true;
+    inp.disabled = false;
+    inp.focus();
+    if (btn) btn.textContent = G.lang === 'fr' ? 'RENVOYER' : 'RESEND';
+    return;
+  }
+  submitAnswer();
+}
+
 function myAnswerThisRound(){
   return G.myAnswer && G.myAnswer.round === G.r ? G.myAnswer : null;
 }
 
 /** Mid-question (a state, a resume, the server's myAnswer): lock the form once this player's answer is in, keep what they type otherwise. */
 function syncAnswerForm(){
-  var done = !!myAnswerThisRound();
+  var sent = !!myAnswerThisRound();
+  if (!sent) G.editingAnswer = false;
+  var done = sent && !G.editingAnswer;
   var inp = document.getElementById('answer-input');
   var btn = document.getElementById('submit-answer-btn');
-  if (inp) { inp.disabled = done; if (!done) inp.placeholder = G.lang === 'fr' ? 'Ta réponse...' : 'Type your answer...'; }
-  if (btn) { btn.disabled = done; btn.textContent = done ? (G.lang === 'fr' ? '✓ ENVOYÉ' : '✓ SUBMITTED') : (G.lang === 'fr' ? 'ENVOYER' : 'SUBMIT'); }
+  if (inp) { inp.disabled = done; if (!sent) inp.placeholder = G.lang === 'fr' ? 'Ta réponse...' : 'Type your answer...'; }
+  if (btn) { btn.disabled = false; btn.textContent = done ? sentLabel() : G.editingAnswer ? (G.lang === 'fr' ? 'RENVOYER' : 'RESEND') : (G.lang === 'fr' ? 'ENVOYER' : 'SUBMIT'); }
   var me = G.p && G.p.find(function(p){ return p.id === playerId; });
-  if (me) me.hasAnswered = done;
+  if (me) me.hasAnswered = sent;
   if (localIsEliminated()) lockAnswerFormEliminated();
   renderQuestionScreen();
 }
