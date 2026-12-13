@@ -136,6 +136,7 @@ export class Bot {
           ...view.answers.filter((a) => a.playerId !== this.id).map((a) => a.answer),
           ...this.othersDrafts(view),
         ],
+        answerSources: view.answers.filter((a) => a.playerId !== this.id).map((a) => a.answer),
         // The direct message may have scrolled past the window by the time the gate runs.
         traps: [...(cue.direct?.trap ? [cue.direct.trap] : []), ...recentHijacks(lines, this.id)],
       };

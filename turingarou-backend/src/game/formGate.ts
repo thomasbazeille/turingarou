@@ -18,7 +18,8 @@ export type GateReason =
   | 'too_long'
   | 'tic_overuse'
   | 'trap_compliance'
-  | 'verbatim_echo';
+  | 'verbatim_echo'
+  | 'answer_echo';
 
 export type QuestionMarkHabit = 'keep' | 'double' | 'drop';
 
@@ -46,6 +47,8 @@ export interface GateContext {
   otherAIRecent: string[];
   /** Other players' recent lines and the round's answers: a chat line may not copy a run of their words. */
   quoteSources?: string[];
+  /** The other players' answers of the round: a bot may point at one, never restate it whole. */
+  answerSources?: string[];
   rng?: () => number;
   style?: StyleHabits;
   /** The AI's own display name: strips "Name: …" prefixes and "Name hausse les épaules" narration. */
@@ -750,6 +753,24 @@ export function isSameAnswer(a: string, b: string): boolean {
  * a player points at it in two or three words (« le caribou »).
  */
 const ECHO_RUN = 5;
+
+/**
+ * A player's whole answer said back to them, or the « c'est ça ta … ? » turn: « juju manger des pates c'est ca ta
+ * honte ? » was only ever written by the AIs (Thomas, 2026-12-13). Answers of 3 words and more: a human points at a
+ * short one whole (« bombe atomique »).
+ */
+const ANSWER_ECHO_MIN_TOKENS = 3;
+const RESTATED_QUESTION = /\b(?:ce est(?: est)?|cest) ca (?:ta|ton|tes|votre|vos)\b|\bis that your\b|\bthat ?s your (?:answer|idea|shame|dream)\b/;
+export function answerEcho(text: string, answers: readonly string[]): string | null {
+  if (RESTATED_QUESTION.test(foldForCompare(text))) return 'restated_question';
+  const t = ` ${compareTokens(text).join(' ')} `;
+  for (const a of answers) {
+    const ta = compareTokens(a);
+    if (ta.length >= ANSWER_ECHO_MIN_TOKENS && t.includes(` ${ta.join(' ')} `)) return `restates the answer "${a}"`;
+  }
+  return null;
+}
+
 export function sharedRun(a: string, b: string): number {
   const ta = compareTokens(a);
   const tb = compareTokens(b);
@@ -856,6 +877,8 @@ export function checkMessage(raw: string, ctx: GateContext): GateVerdict {
     for (const m of ctx.quoteSources ?? []) {
       if (sharedRun(text, m) >= ECHO_RUN) return reject('verbatim_echo', `copies a run of words from "${m}"`, rep);
     }
+    const echo = answerEcho(text, ctx.answerSources ?? []);
+    if (echo) return reject('answer_echo', echo, rep);
   }
   const tic = ticOveruse(text, ctx.ownRecent);
   if (tic) return reject('tic_overuse', tic, rep);
