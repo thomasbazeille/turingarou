@@ -933,6 +933,8 @@ const NOTICE = {
   },
 };
 // Unticked unless this browser ticked it before; sent with every join.
+// Not asked for now (Thomas, 2026-12-13): the box is hidden and every join says no; a choice made before stays stored for later.
+const ASK_STYLE_CONSENT = false;
 const STYLE_CONSENT_KEY = 'turingarou.styleConsent';
 function loadStyleConsent() {
   try { return localStorage.getItem(STYLE_CONSENT_KEY) === '1'; } catch (e) { return false; }
@@ -1719,8 +1721,9 @@ applyChatPrefs();
 const mcont=document.getElementById('messages-container');
 if(mcont)mcont.addEventListener('scroll',updateNewMsgsPill,{passive:true});
 const sc=document.getElementById('style-consent');
-sc.checked=loadStyleConsent();
+sc.checked=ASK_STYLE_CONSENT&&loadStyleConsent();
 sc.onchange=function(){saveStyleConsent(sc.checked);};
+if(!ASK_STYLE_CONSENT)sc.closest('label').style.display='none';
 if(inviteCode)document.getElementById('room-input').value=inviteCode;
 if(watchMode){document.body.classList.add('watch-mode');roomId=watchCode;applyAICharacter(roomId);}
 refreshHome();
@@ -1898,7 +1901,7 @@ const fresh=document.getElementById('fresh-name-note');
 const me=G.p.find(function(p){return p.isLocal;});
 if(fresh){
   fresh.style.display=lobby&&lobby.freshName&&me?'block':'none';
-  if(lobby&&lobby.freshName&&me)fresh.innerHTML=(fr?'Revanche : ton nouveau pseudo est ':'Rematch: your new name is ')+'<b style="color:'+escHtml(me.color)+'">'+escHtml(me.username)+'</b>.<br>'+(fr?'Tout le monde a changé de pseudo. Garde le tien pour toi.':'Everyone got a new name. Keep yours to yourself.');
+  if(lobby&&lobby.freshName&&me)fresh.innerHTML=(lobby.rematch?(fr?'Revanche : ton nouveau pseudo est ':'Rematch: your new name is '):(fr?'Ton pseudo pour cette partie est ':'Your name for this game is '))+'<b style="color:'+escHtml(me.color)+'">'+escHtml(me.username)+'</b>.<br>'+(fr?'Tout le monde a changé de pseudo. Garde le tien pour toi.':'Everyone got a new name. Keep yours to yourself.');
 }
 const lw=document.getElementById('launch-wrap');
 const lb=document.getElementById('launch-btn');
@@ -2426,7 +2429,7 @@ return sb;
 }
 
 // ── User options (off by default, remembered in localStorage 'tg-*', openable by URL) ──
-// tg-simple-view: one-column chat view (☰). tg-live-typing: other players' lines are typed out letter by letter (« Direct »).
+// tg-simple-view: one-column chat view (☰), the exception: on unless switched off. tg-live-typing: other players' lines are typed out letter by letter (« Direct »).
 // tg-simple-mode: simplified version — the chat opens in the ☰ view each game, no hearts or stars on the messages,
 // no full-screen VOTE overlays, no end-round history, and the home options folded into a closed « Options » block.
 const SEARCH_PARAMS=(function(){try{return new URLSearchParams(location.search);}catch(e){return new URLSearchParams('');}})();
@@ -2439,7 +2442,8 @@ try{return localStorage.getItem(key)==='1';}catch(e){return false;}
 function saveLocalFlag(key,on){
 try{localStorage.setItem(key,on?'1':'0');}catch(e){}
 }
-function simpleViewPref(){return URL_SIMPLE_VIEW||localFlagOn('tg-simple-view');}
+// The one-column view is the default (Thomas, 2026-12-13): only a player who switched it off (☰) keeps the columns.
+function simpleViewPref(){if(URL_SIMPLE_VIEW)return true;try{return localStorage.getItem('tg-simple-view')!=='0';}catch(e){return true;}}
 function liveTypingPref(){return URL_LIVE_TYPING||localFlagOn('tg-live-typing');}
 function simpleModePref(){return URL_SIMPLE_MODE||localFlagOn('tg-simple-mode');}
 function applyChatPrefs(){

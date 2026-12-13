@@ -69,6 +69,15 @@ export const PROVIDER_CATALOG: ProviderSpec[] = [
     notes: 'Thinks by default (a 220-token budget then returns an empty reply) and rejects any temperature but its default: both handled. Price unverified (budgeted like 4.5).',
   },
   {
+    id: 'anthropic-sonnet-5-5', vendor: 'Anthropic', api: 'anthropic',
+    baseUrl: 'https://api.anthropic.com', keyEnv: 'ANTHROPIC_API_KEY',
+    model: 'claude-sonnet-5-5',
+    defaultTemperature: 1.0, maxTemperature: 1.0, supportsJson: false,
+    disableThinking: false, omitTemperature: true, reasoningHeadroom: 2000,
+    price: { input: 2, output: 10 },
+    notes: 'Adaptive thinking kept on (thinking tokens count against max_tokens, hence the headroom); any temperature but the default is a 400. Server-side refusal fallback on.',
+  },
+  {
     id: 'cerebras-qwen', vendor: 'Cerebras', api: 'openai-compat',
     baseUrl: 'https://api.cerebras.ai/v1', keyEnv: 'CEREBRAS_API_KEY',
     model: 'qwen-3.8-27b',
@@ -182,6 +191,8 @@ export function createProvider(spec: ProviderSpec, env: Env): ChatProvider | nul
     return new AnthropicChatProvider(apiKey, model, {
       disableThinking: spec.disableThinking ?? haiku5,
       omitTemperature: spec.omitTemperature ?? haiku5,
+      reasoningHeadroom: spec.reasoningHeadroom,
+      refusalFallback: /sonnet-5-5/.test(model),
       workspaceId: env.ANTHROPIC_WORKSPACE_ID || undefined,
     });
   }

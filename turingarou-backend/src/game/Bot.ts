@@ -3,7 +3,7 @@ import { callLLM, CallRole, LLMEventSink } from '../llm/llmCall.js';
 import { matchPlayerName } from '../llm/parse.js';
 import { LLMMessage } from '../types/game.types.js';
 import type { HumanPersona } from './GameLogger.js';
-import { AISpeechSink, AIStyleProfile, DecisionOutcome, answerWithGate, decideWithGate } from './aiSpeech.js';
+import { AISpeechSink, AIStyleProfile, AnswerClaims, DecisionOutcome, answerWithGate, decideWithGate } from './aiSpeech.js';
 import type { ConversationRole } from './botCast.js';
 import { BotRole, BotView, buildGameContext, ownAnswers } from './botContext.js';
 import { DecisionCue, PromptIdentity, answerPrompt, decisionPrompt, systemPrompt, votePrompt } from './botPrompts.js';
@@ -94,7 +94,7 @@ export class Bot {
   }
 
   /** Answer to the round question, or null (SKIP, failure, or the phase is over). */
-  answer(view: BotView, alive: () => boolean): Promise<string | null> {
+  answer(view: BotView, alive: () => boolean, claims?: AnswerClaims): Promise<string | null> {
     if (!view.question) return Promise.resolve(null);
     const previous = ownAnswers(view.history, this.id);
     const trap = detectHijack(view.question);
@@ -109,6 +109,7 @@ export class Bot {
       ownPreviousAnswers: previous.map((a) => a.answer),
       temperatureScale: TEMPERATURE_SCALE.answer,
       traps: trap ? [trap] : [],
+      claims,
     });
   }
 

@@ -22,6 +22,7 @@
  *   duel_guesses    — duel 1 contre 1 : réponse de chacun sur la nature de l'autre, et la vérité
  */
 
+import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { selectHumanPersona, type HumanPersona, type PersonaQuery } from '../history/persona.js';
 import { withReadOnly } from '../history/readonly.js';
@@ -53,6 +54,8 @@ export interface PlayerLog {
   name: string;
   type: 'human' | 'ai' | 'inspector';
   strategy?: string;
+  /** Bots only: what this AI was dealt (provider, strategy, style, role, profile, personality, persona). */
+  params?: Record<string, unknown>;
   eliminated: boolean;
   eliminatedRound?: number;
   /** Real humans only: what they answered on the home screen. */
@@ -97,6 +100,39 @@ export interface DuelGuessLog {
   ts: number;
 }
 
+/** One LLM call of an AI or inspector: the full prompt, its settings and the reply (null when every attempt failed). */
+export interface LLMCallLog {
+  round: number;
+  phase: string;
+  player: string;
+  role: string;
+  provider: string;
+  model: string;
+  ok: boolean;
+  fallback: boolean;
+  attempts: number;
+  latencyMs: number;
+  finishReason: string | null;
+  error: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  params: Record<string, unknown>;
+  messages: { role: string; content: string }[];
+  output: string | null;
+  at: number;
+}
+
+/** One bot decision or incident (spoke, stayed silent, replied to, failed…), as logged by BotDirector. */
+export interface AIEventRow {
+  round: number;
+  phase: string;
+  player: string;
+  kind: string;
+  reason: string | null;
+  detail: string | null;
+  ts: number;
+}
+
 export interface GameLogData {
   gameId: string;
   date: string;
@@ -117,6 +153,14 @@ export interface GameLogData {
   audienceVotes?: { round: number; spectator: string; target: string; timestamp: number }[];
   /** Duels only: one row per player. */
   duelGuesses?: DuelGuessLog[];
+  /** How the game was set up: code version, model pool, table, pace, phase lengths. */
+  settings?: Record<string, unknown>;
+  /** The game-telemetry line (LLM health, bot events by kind, post delays, cast). */
+  telemetry?: Record<string, unknown>;
+  /** Every LLM call of the bots, written after the game in its own transaction (llm_calls, llm_prompts). */
+  llmCalls?: LLMCallLog[];
+  /** Every bot event (ai_events). */
+  aiEvents?: AIEventRow[];
 }
 
 // ─── DB pool ──────────────────────────────────────────────────────────────────
@@ -362,6 +406,51 @@ export async function initDB(): Promise<void> {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_duel_guesses_unique
       ON duel_guesses(game_id, player_name);
 
+    -- Added 2026-12-13: the whole AI side of a game (every LLM call with its prompt and reply, every bot event,
+    -- each AI's dealt parameters, the game settings), to replay and improve the AIs. System prompts once, by md5.
+    CREATE TABLE IF NOT EXISTS llm_prompts (
+      md5     TEXT PRIMARY KEY,
+      content TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS llm_calls (
+      id            SERIAL PRIMARY KEY,
+      game_id       TEXT NOT NULL REFERENCES games(game_id),
+      round         INTEGER NOT NULL,
+      phase         TEXT NOT NULL,
+      player_name   TEXT NOT NULL,
+      call_role     TEXT NOT NULL,
+      provider      TEXT NOT NULL,
+      model         TEXT NOT NULL,
+      ok            INTEGER NOT NULL,
+      fallback      INTEGER NOT NULL,
+      attempts      INTEGER NOT NULL,
+      latency_ms    INTEGER NOT NULL,
+      finish_reason TEXT,
+      error         TEXT,
+      input_tokens  INTEGER,
+      output_tokens INTEGER,
+      params        JSONB NOT NULL,
+      system_md5    TEXT REFERENCES llm_prompts(md5),
+      prompt        JSONB NOT NULL,
+      output        TEXT,
+      ts            BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_llm_calls_game ON llm_calls(game_id);
+    CREATE TABLE IF NOT EXISTS ai_events (
+      id          SERIAL PRIMARY KEY,
+      game_id     TEXT NOT NULL REFERENCES games(game_id),
+      round       INTEGER NOT NULL,
+      phase       TEXT NOT NULL,
+      player_name TEXT NOT NULL,
+      kind        TEXT NOT NULL,
+      reason      TEXT,
+      detail      TEXT,
+      ts          BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_events_game ON ai_events(game_id);
+    ALTER TABLE games ADD COLUMN IF NOT EXISTS settings JSONB;
+    ALTER TABLE games ADD COLUMN IF NOT EXISTS telemetry JSONB;
+    ALTER TABLE game_players ADD COLUMN IF NOT EXISTS params JSONB;
     -- Added 2026-11-24, idempotent on every boot: a flag or a reply joins the line it names; older rows stay NULL.
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS message_id TEXT;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to TEXT;
@@ -466,13 +555,15 @@ export async function saveGameLog(data: GameLogData): Promise<void> {
     await inTransaction(pool, async (db) => {
       // games
       await db.query(
-        `INSERT INTO games (game_id, date, language, result)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO games (game_id, date, language, result, settings, telemetry)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (game_id) DO UPDATE SET
-           date     = EXCLUDED.date,
-           language = EXCLUDED.language,
-           result   = EXCLUDED.result`,
-        [data.gameId, data.date, data.language, data.result]
+           date      = EXCLUDED.date,
+           language  = EXCLUDED.language,
+           result    = EXCLUDED.result,
+           settings  = EXCLUDED.settings,
+           telemetry = EXCLUDED.telemetry`,
+        [data.gameId, data.date, data.language, data.result, jsonb(data.settings), jsonb(data.telemetry)]
       );
 
       // players
@@ -484,6 +575,7 @@ export async function saveGameLog(data: GameLogData): Promise<void> {
           strategy: p.strategy ?? null,
           eliminated: p.eliminated ? 1 : 0,
           eliminated_round: p.eliminatedRound ?? null,
+          params: jsonb(p.params),
         });
       }
 
@@ -599,7 +691,55 @@ export async function saveGameLog(data: GameLogData): Promise<void> {
     console.log(`[GameLogger] Game ${data.gameId} saved to DB`);
   } catch (err) {
     console.error('[GameLogger] saveGameLog error:', err);
+    return;
   }
+  // Apart from the game's own transaction: a trace that fails to write never costs the game log.
+  try {
+    await inTransaction(pool, (db) => writeAITrace(db, data));
+    console.log(`[GameLogger] Game ${data.gameId} AI trace saved: ${data.llmCalls?.length ?? 0} LLM calls, ${data.aiEvents?.length ?? 0} events`);
+  } catch (err) {
+    console.error('[GameLogger] AI trace error:', err);
+  }
+}
+
+/** Postgres refuses NUL in text and jsonb: dropped from everything the trace writes. */
+const noNul = (v: string): string => v.replace(/\u0000/g, '');
+
+/** A JSONB parameter: serialised here, since pg would turn a JS array into a Postgres array. */
+function jsonb(v: unknown): string | null {
+  return v === undefined || v === null ? null : noNul(JSON.stringify(v));
+}
+
+/** Many rows in a few statements (pg caps a statement at 65535 parameters); existing rows are left as they are. */
+async function insertMany(db: Queryable, table: string, cols: string[], rows: unknown[][], chunk = 200): Promise<void> {
+  for (let i = 0; i < rows.length; i += chunk) {
+    const part = rows.slice(i, i + chunk);
+    const values = part.map((_, r) => `(${cols.map((__, c) => `$${r * cols.length + c + 1}`).join(', ')})`).join(', ');
+    await db.query(`INSERT INTO ${table} (${cols.join(', ')}) VALUES ${values} ON CONFLICT DO NOTHING`, part.flat());
+  }
+}
+
+/** Every LLM call and bot event of the game; each distinct system prompt is stored once (llm_prompts, by md5). */
+export async function writeAITrace(db: Queryable, data: GameLogData): Promise<void> {
+  const prompts = new Map<string, string>();
+  const calls = (data.llmCalls ?? []).map((c) => {
+    const system = noNul(c.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n'));
+    const md5 = system ? createHash('md5').update(system).digest('hex') : null;
+    if (md5) prompts.set(md5, system);
+    const text = (v: string | null) => (v === null ? null : noNul(v));
+    return [
+      data.gameId, c.round, c.phase, c.player, c.role, c.provider, c.model, c.ok ? 1 : 0, c.fallback ? 1 : 0, c.attempts,
+      Math.round(c.latencyMs), text(c.finishReason), text(c.error), c.inputTokens, c.outputTokens, jsonb(c.params), md5,
+      jsonb(c.messages.filter((m) => m.role !== 'system')), text(c.output), c.at,
+    ];
+  });
+  await insertMany(db, 'llm_prompts', ['md5', 'content'], [...prompts].map(([md5, content]) => [md5, content]), 50);
+  await insertMany(db, 'llm_calls', [
+    'game_id', 'round', 'phase', 'player_name', 'call_role', 'provider', 'model', 'ok', 'fallback', 'attempts',
+    'latency_ms', 'finish_reason', 'error', 'input_tokens', 'output_tokens', 'params', 'system_md5', 'prompt', 'output', 'ts',
+  ], calls, 100);
+  await insertMany(db, 'ai_events', ['game_id', 'round', 'phase', 'player_name', 'kind', 'reason', 'detail', 'ts'],
+    (data.aiEvents ?? []).map((e) => [data.gameId, e.round, e.phase, e.player, e.kind, e.reason === null ? null : noNul(e.reason), e.detail === null ? null : noNul(e.detail), e.ts]), 500);
 }
 
 /** The slice of a pg client the profile writes use, small enough to fake in a test. */

@@ -1,4 +1,5 @@
 import { ChatProvider, ChatRequest, ChatResult, ProviderError } from './chatClient.js';
+import type { LLMMessage } from '../types/game.types.js';
 
 export type CallRole = 'decision' | 'answer' | 'vote' | 'inspector_decision' | 'inspector_answer' | 'inspector_vote';
 
@@ -16,6 +17,12 @@ export interface LLMCallEvent {
   promptChars: number;
   outputChars: number;
   at: number;
+  /** Everything sent and received, persisted with the game (llm_calls) to replay and improve the AIs. */
+  messages: LLMMessage[];
+  params: { maxTokens: number | null; json: boolean; timeoutMs: number | null; temperatureScale: number | null; temperatureOffset: number | null };
+  output: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
 }
 
 export type LLMEventSink = (e: LLMCallEvent) => void;
@@ -80,6 +87,17 @@ export async function callLLM(primary: ChatProvider, req: ChatRequest, opts: Cal
     promptChars,
     outputChars: result?.text.length ?? 0,
     at: started,
+    messages: req.messages,
+    params: {
+      maxTokens: req.maxTokens ?? null,
+      json: !!req.json,
+      timeoutMs: req.timeoutMs ?? null,
+      temperatureScale: req.temperatureScale ?? null,
+      temperatureOffset: req.temperatureOffset ?? null,
+    },
+    output: result?.text ?? null,
+    inputTokens: result?.usage?.inputTokens ?? null,
+    outputTokens: result?.usage?.outputTokens ?? null,
   });
   if (!result) console.error(`[llm] ${opts.role} ${opts.player} failed after ${attempts} attempt(s): ${lastError}`);
   return result;

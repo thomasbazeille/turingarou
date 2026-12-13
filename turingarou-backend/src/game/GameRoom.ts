@@ -45,6 +45,7 @@ import {
 import { RoundRecord } from './botContext.js';
 import { buildTranscript, flagResults, PlayerReview, scoreVotes, shareText, Transcript } from './gameReview.js';
 import { Clock, systemClock, TimerHandle, Timers } from './clock.js';
+import { VERSION } from '../version.js';
 
 /** The part of Socket.io a room uses: broadcast to its own channel. */
 export interface RoomEmitter {
@@ -955,6 +956,7 @@ export class GameRoom {
     try {
       const kindOf = (id: string): PlayerKind => this.kinds.get(id) ?? 'human';
       // Inspectors were persisted as humans, so their lines fed the human style profiles that AIs imitate.
+      const cast = this.director.castParams();
       const players: PlayerLog[] = this.state.players.map((p) => {
         let eliminatedRound: number | undefined;
         for (const [round, info] of this.eliminationsByRound) {
@@ -973,6 +975,7 @@ export class GameRoom {
         // (read back by src/history/reader.ts readStrategy).
         const bot = this.director.bots().find((b) => b.id === p.id);
         if (bot) entry.strategy = `${bot.spec.strategyName ?? kindOf(p.id)}@${bot.providerName}`;
+        if (bot) entry.params = cast[p.id];
         return entry;
       });
 
@@ -1014,6 +1017,20 @@ export class GameRoom {
         lineInputs: [...this.lineInputs],
         audienceVotes,
         ...(this.table.duel ? { duelGuesses: this.duelGuessLog() } : {}),
+        settings: {
+          version: VERSION,
+          llmPool: this.llmProviders.map((p) => p.name),
+          aiCount: this.state.aiCount,
+          maxPlayers: this.state.maxPlayers,
+          table: this.table.chosen ?? null,
+          hostLaunch: !!this.table.hostLaunch,
+          duel: !!this.table.duel,
+          rematch: !!this.table.freshNames?.reserved.length,
+          durationsMs: { ...this.durations },
+          rounds: this.state.currentRound,
+        },
+        telemetry: { ...this.director.telemetry(), roundUx: this.roundUxTelemetry() },
+        ...this.director.trace(),
       };
       const saved = this.deps.persistence.saveGameLog(data);
       // An aborted game says nothing of who won: the human profiles stay as they were.
@@ -1378,6 +1395,7 @@ export class GameRoom {
       duel: !!this.table.duel,
       canLaunch: host && this.isJoinable() && this.humanSeats() >= MIN_LAUNCH_HUMANS,
       freshName: !!this.table.freshNames,
+      rematch: !!this.table.freshNames?.reserved.length,
     };
     return out;
   }

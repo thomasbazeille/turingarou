@@ -8,6 +8,10 @@ export interface AnthropicOptions {
   omitTemperature?: boolean;
   /** Organisation keys need an anthropic-workspace-id header. */
   workspaceId?: string;
+  /** Tokens added to max_tokens for a model that thinks: thinking counts against max_tokens. */
+  reasoningHeadroom?: number;
+  /** Sonnet 5.5: on a policy decline the API re-runs the request on another model inside the same call. */
+  refusalFallback?: boolean;
 }
 
 export class AnthropicChatProvider implements ChatProvider {
@@ -40,18 +44,23 @@ export class AnthropicChatProvider implements ChatProvider {
     if (!turns.length) throw new ProviderError(`${this.name}: no user turn`, 400, false);
 
     try {
-      const response = await this.client.messages.create(
-        {
+      const body: Anthropic.MessageCreateParamsNonStreaming = {
           model: this.model,
-          max_tokens: req.maxTokens ?? 300,
+          max_tokens: (req.maxTokens ?? 300) + (this.options.reasoningHeadroom ?? 0),
           ...(this.options.omitTemperature ? {} : { temperature: resolveTemperature(req, 1.0, 1) }),
           // The system prompt is stable for a given AI during a game: cache it.
           system: system ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : undefined,
           messages: turns,
           ...(this.options.disableThinking ? { thinking: { type: 'disabled' as const } } : {}),
-        },
-        { timeout: req.timeoutMs ?? 8000 }
-      );
+      };
+      const reqOpts = { timeout: req.timeoutMs ?? 8000 };
+      // `fallbacks` postdates this SDK's types: sent as given in the request body.
+      const response = this.options.refusalFallback
+        ? await this.client.beta.messages.create(
+            { ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming,
+            reqOpts
+          )
+        : await this.client.messages.create(body, reqOpts);
       // Thinking blocks come first when the model thinks: read the first text block, not the first block.
       const block = response.content.find((b) => b.type === 'text');
       const usage = response.usage;

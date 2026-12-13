@@ -1,6 +1,6 @@
 import { LLMCallEvent } from '../llm/llmCall.js';
 import { GameFormat, GameMessage, GameRoomState } from '../types/game.types.js';
-import { AISpeechEvent, speechGate } from './aiSpeech.js';
+import { AISpeechEvent, AnswerClaims, speechGate } from './aiSpeech.js';
 import { Bot } from './Bot.js';
 import { BotView, RoundRecord } from './botContext.js';
 import { DecisionCue, DirectAddress } from './botPrompts.js';
@@ -186,12 +186,18 @@ export class BotDirector {
     const epoch = this.beginPhase();
     const startedAt = this.now();
     const alive = () => this.isLive(epoch, 'question');
+    // Answers accepted but not landed yet: with the answers already submitted (humans' too), what a bot may not repeat.
+    const drafted: string[] = [];
+    const claims: AnswerClaims = {
+      taken: () => [...this.room.state().answers.map((a) => a.answer), ...drafted],
+      claim: (text) => drafted.push(text),
+    };
     // Each answer lands at its own target time as soon as ITS model returns: no barrier on the slowest provider,
     // no shared gate that made every bot answer in the same burst.
     for (const slot of this.activeSlots()) {
       const due = startedAt + answerTarget(this.deps.rng, format.questionSec * 1000);
       slot.bot
-        .answer(this.view(), alive)
+        .answer(this.view(), alive, claims)
         .then((text) => {
           if (!text || !alive()) return;
           const wait = Math.max(200 + this.deps.rng() * 800, due - this.now());
@@ -629,6 +635,29 @@ export class BotDirector {
   }
 
   // ====== TELEMETRY ======
+
+  /** Every LLM call (prompt, settings, reply) and every bot event of the game, in order, for persistence. */
+  trace(): { llmCalls: (LLMCallEvent & { round: number; phase: string })[]; aiEvents: AIEventLog[] } {
+    return { llmCalls: [...this.llmEvents], aiEvents: [...this.events] };
+  }
+
+  /** What each AI was dealt for this game: provider, strategy, style, role, case, word cap, personality. */
+  castParams(): Record<string, Record<string, unknown>> {
+    const out: Record<string, Record<string, unknown>> = {};
+    for (const { bot } of this.slots.values()) {
+      out[bot.id] = {
+        role: bot.role,
+        provider: bot.providerName,
+        strategy: bot.spec.strategyName ?? null,
+        style: bot.responseStyle,
+        conversationRole: bot.spec.conversationRole ?? null,
+        profile: bot.spec.profile,
+        personality: bot.spec.personality ?? null,
+        persona: bot.spec.persona?.username ?? null,
+      };
+    }
+    return out;
+  }
 
   /** LLM health per provider and bot events by kind, for the one-line game telemetry. */
   telemetry(): {

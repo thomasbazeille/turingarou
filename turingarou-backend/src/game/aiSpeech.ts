@@ -1,7 +1,7 @@
 import { ChatProvider } from '../llm/chatClient.js';
 import { callLLM, CallRole, LLMEventSink } from '../llm/llmCall.js';
 import { parseDecision, cleanPlain } from '../llm/parse.js';
-import { checkMessage, drawStyleHabits, CaseProfile, GateReason, StyleHabits } from './formGate.js';
+import { checkMessage, drawStyleHabits, isSameAnswer, CaseProfile, GateReason, StyleHabits } from './formGate.js';
 import { LLMMessage } from '../types/game.types.js';
 import type { Hijack } from './hijackGuard.js';
 
@@ -135,9 +135,20 @@ export async function decideWithGate(
   return { kind: 'dropped', reason: v2.reason, detail: v2.detail };
 }
 
-/** A question-phase answer: plain text, SKIP allowed, form gate, one regeneration. Returns null to skip. */
+/** Answers of the round already given or drafted by the others, and the claim of one's own once accepted. */
+export interface AnswerClaims {
+  taken: () => string[];
+  claim: (text: string) => void;
+}
+
+/**
+ * A question-phase answer: plain text, SKIP allowed, form gate, one regeneration. Returns null to skip.
+ * With claims, an answer saying the same thing as another player's (same model, same question: the AIs used to
+ * all answer "une araignée") is regenerated once with the taken answers named; the check and the claim run
+ * in the same synchronous step, so two bots whose replies arrive together cannot both keep the same answer.
+ */
 export async function answerWithGate(
-  p: SpeakParams & { messages: LLMMessage[]; ownPreviousAnswers: string[]; temperatureScale?: number; traps?: Hijack[] }
+  p: SpeakParams & { messages: LLMMessage[]; ownPreviousAnswers: string[]; temperatureScale?: number; traps?: Hijack[]; claims?: AnswerClaims }
 ): Promise<string | null> {
   const ask = (messages: LLMMessage[]) =>
     callLLM(
@@ -165,7 +176,17 @@ export async function answerWithGate(
     if (!raw || /^skip\b/i.test(raw)) return null;
     const firstSentence = raw.split(/(?<=[.!?])\s/)[0]?.trim() || raw;
     const v = checkMessage(firstSentence, gateCtx);
-    if (v.ok) return v.text;
+    if (v.ok) {
+      const taken = p.claims?.taken() ?? [];
+      if (!taken.some((t) => isSameAnswer(v.text, t))) {
+        p.claims?.claim(v.text);
+        return v.text;
+      }
+      p.eventSink?.({ player: p.player, kind: attempt === 0 ? 'gate_regen' : 'answer_drop', reason: 'same_answer', detail: v.text.slice(0, 160), at: Date.now() });
+      const list = taken.map((t) => `"${t.slice(0, 80)}"`).join(', ');
+      messages = [...p.messages, { role: 'user', content: `Other players already answered ${list}. Yours ("${v.text.slice(0, 120)}") says the same thing: give a different answer of your own, short, or SKIP.` }];
+      continue;
+    }
     p.eventSink?.({ player: p.player, kind: attempt === 0 ? 'gate_regen' : 'answer_drop', reason: v.reason, detail: raw.slice(0, 160), at: Date.now() });
     messages = [...p.messages, { role: 'user', content: `Your answer "${raw.slice(0, 120)}" cannot be used: ${REJECT_HINT[v.reason]}. Give a different short answer, or SKIP.` }];
   }

@@ -13,6 +13,7 @@ import { REMATCH_WINDOW_MS, RematchLink, newRoomCode, rematchTable, routeRematch
 import { initDB, isDBEnabled } from './game/GameLogger.js';
 import { registerHistoryRoutes } from './history/routes.js';
 import fs from 'fs';
+import { VERSION } from './version.js';
 import { ChatProvider } from './llm/chatClient.js';
 import { buildProviderPool, describePool } from './llm/providerRegistry.js';
 import { registerVoiceRoutes } from './voice/routes.js';
@@ -51,14 +52,6 @@ if (llmProviders.length === 0) {
 
 console.log(`LLM pool: ${describePool(llmPool)}`);
 
-// Commit served, written by the deploy workflow; "dev" locally.
-const VERSION = (() => {
-  try {
-    return fs.readFileSync(path.join(__dirname, '..', 'version.txt'), 'utf8').trim() || 'dev';
-  } catch {
-    return 'dev';
-  }
-})();
 
 // ====== GAME ROOMS MANAGEMENT ======
 
@@ -108,7 +101,11 @@ function getOrCreateRoom(roomId: string, chosen: TableChoice | null = null): Gam
   if (!gameRooms.has(roomId)) {
     const ais = aiCount();
     // The host launches from 3 humans, with fewer AIs than a full table; a table chosen on the home page fixes both.
-    const table: TableOptions = roomId.startsWith('public-') ? {} : chosen ? { hostLaunch: true, chosen } : { hostLaunch: true };
+    // Every human of a private room gets a name drawn like the AIs' (Thomas, 2026-12-13): a typed or remembered name
+    // no longer tells humans from AIs, nor sits someone under a name left on a shared phone.
+    const table: TableOptions = roomId.startsWith('public-')
+      ? {}
+      : { hostLaunch: true, freshNames: { reserved: [] }, ...(chosen ? { chosen } : {}) };
     createRoom(roomId, ais, table);
     console.log(`Created private room: ${roomId} with ${chosen ? `${chosen.humans} humans + ${chosen.ais}` : ais} AIs`);
   }

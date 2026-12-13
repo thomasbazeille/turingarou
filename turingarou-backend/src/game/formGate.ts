@@ -724,6 +724,23 @@ function isNearDuplicate(a: string, b: string): boolean {
   return (weightedJaccard(ta, tb) ?? 0) >= NEAR_DUP_JACCARD || trigramDice(fa, fb) >= NEAR_DUP_DICE;
 }
 
+/**
+ * Two round answers that say the same thing ("araignée", "une araignee !", "les araignées dans ma douche"): the folded
+ * texts match, every content word of the shorter one (at most 4) is in the other, or they are near-duplicate sentences.
+ */
+export function isSameAnswer(a: string, b: string): boolean {
+  const fa = foldForCompare(a);
+  const fb = foldForCompare(b);
+  if (!fa || !fb) return false;
+  if (fa === fb) return true;
+  const ca = new Set(contentWords(a));
+  const cb = new Set(contentWords(b));
+  if (ca.size === 0 || cb.size === 0) return false;
+  const [small, big] = ca.size <= cb.size ? [ca, cb] : [cb, ca];
+  if (small.size <= 4 && [...small].every((t) => big.has(t))) return true;
+  return isNearDuplicate(a, b);
+}
+
 function sameOpening(a: string, b: string): string | null {
   const ta = compareTokens(a);
   const tb = compareTokens(b);
