@@ -595,7 +595,8 @@
   </div>
 
   <!-- QUESTION -->
-  <div id="question-screen" class="screen question-screen">
+  <div id="question-screen" class="screen question-screen" style="position:relative;">
+    <button type="button" class="end-round-home-btn quit-btn" id="quit-btn-question" onclick="quitTap(this)">Quitter</button>
     <div class="question-card">
       <div class="question-timer" id="question-timer" style="font-size:32px;margin-bottom:12px;color:#22d3ee;">20s</div>
       <div class="question-label">QUESTION</div>
@@ -624,6 +625,7 @@
           <div class="chat-opts">
             <button class="chat-toggle-btn" id="live-typing-btn" onclick="toggleLiveTyping()" title="Frappe en direct">Direct</button>
             <button class="chat-toggle-btn" id="chat-toggle-btn" onclick="toggleSingleChat()" title="Vue simple du chat">☰</button>
+            <button type="button" class="chat-toggle-btn quit-btn" id="quit-btn-game" onclick="quitTap(this)">Quitter</button>
           </div>
           <button class="voice-btn" id="voice-btn" onclick="Voice.toggle()" style="display:none;">🔇</button>
         </div>
@@ -2376,6 +2378,7 @@ const spectatorText=document.getElementById('eliminated-spectator-text');
 if(spectatorBar){spectatorBar.style.display=localEliminated?'flex':'none';}
 if(spectatorText){spectatorText.textContent=G.lang==='fr'?'Tu es éliminé. Lecture seule.':'Eliminated — read only.';}
 if(returnHomeBtn){returnHomeBtn.textContent=G.lang==='fr'?"Retour à l'accueil":'Return home';}
+document.querySelectorAll('.quit-btn').forEach(function(b){if(b.dataset.armed!=='1')b.textContent=quitLabel();b.style.display=localEliminated?'none':'';});
 const ec=document.getElementById('eliminated-circles');
 ec.innerHTML='';
 G.e.forEach(eid=>{
@@ -3353,6 +3356,15 @@ function addAIInspector() {
   socket.emit('addInspector');
 }
 
+// Leaving mid-game, from the question or the chat (2026-12-13: no way out before being eliminated). Two taps, so a
+// thumb on the top bar never drops a player out of the game.
+function quitLabel(){return G.lang==='fr'?'Quitter':'Leave';}
+function quitTap(btn){
+if(btn.dataset.armed==='1'){btn.dataset.armed='';btn.textContent=quitLabel();goHome();return;}
+btn.dataset.armed='1';
+btn.textContent=G.lang==='fr'?'Sûr ? Retouche':'Sure? Tap again';
+setTimeout(function(){if(btn.dataset.armed==='1'){btn.dataset.armed='';btn.textContent=quitLabel();}},3000);
+}
 function goHome(){
   // A spectator leaving goes back to a plain home page: the reload closes the socket, so the audience count drops.
   if (watchMode) { location.href = location.pathname; return; }
